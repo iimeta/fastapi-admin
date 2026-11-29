@@ -271,6 +271,13 @@ func (s *sSysAdmin) Update(ctx context.Context, params model.SysAdminUpdateReq) 
 		return err
 	}
 
+	if params.Status != 0 && params.Status != 1 {
+		if err := service.Auth().RemoveAdminSessions(ctx, params.Id); err != nil {
+			logger.Error(ctx, err)
+			return err
+		}
+	}
+
 	return nil
 }
 
@@ -278,6 +285,11 @@ func (s *sSysAdmin) Update(ctx context.Context, params model.SysAdminUpdateReq) 
 func (s *sSysAdmin) Delete(ctx context.Context, id string) error {
 
 	if _, err := dao.SysAdmin.DeleteById(ctx, id); err != nil {
+		logger.Error(ctx, err)
+		return err
+	}
+
+	if err := service.Auth().RemoveAdminSessions(ctx, id); err != nil {
 		logger.Error(ctx, err)
 		return err
 	}

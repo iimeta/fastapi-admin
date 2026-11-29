@@ -372,6 +372,10 @@ func (s *sAdminReseller) ResetTwoFactor(ctx context.Context, params model.Resell
 		logger.Error(ctx, err)
 	}
 
+	if err = service.Auth().RemoveResellerSessions(ctx, reseller.UserId); err != nil {
+		logger.Error(ctx, err)
+	}
+
 	return nil
 }
 

@@ -375,7 +375,8 @@ func beforeServeHook(r *ghttp.Request) {
 	}
 
 	// IP黑名单拦截所有请求, 响应格式与API端保持一致
-	if config.Cfg.IpBlacklist != nil && util.IsIpBlacklisted(util.GetClientIp(r), config.Cfg.IpBlacklist.Ips) {
+	// 配置重新加载时会整体替换, 先取出再判断, 避免两次读取之间被替换为空
+	if ipBlacklist := config.Cfg.IpBlacklist; ipBlacklist != nil && util.IsIpBlacklisted(util.GetClientIp(r), ipBlacklist.Ips) {
 		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIp: %s, URI: %s", util.GetClientIp(r), r.RequestURI)
 		errorPrefix := "fastapi"
 		if config.Cfg.Core != nil && config.Cfg.Core.ErrorPrefix != "" {

@@ -494,6 +494,10 @@ func (s *sAdminUser) ResetTwoFactor(ctx context.Context, params model.UserResetT
 		logger.Error(ctx, err)
 	}
 
+	if err = service.Auth().RemoveUserSessions(ctx, user.UserId); err != nil {
+		logger.Error(ctx, err)
+	}
+
 	return nil
 }
 
