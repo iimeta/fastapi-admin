@@ -8,7 +8,6 @@ import (
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
-	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
 	"github.com/iimeta/fastapi-admin/v2/internal/consts"
 	"github.com/iimeta/fastapi-admin/v2/internal/core"
@@ -37,6 +36,11 @@ func New() service.IApp {
 
 // 新建应用
 func (s *sApp) Create(ctx context.Context, params model.AppCreateReq) (string, error) {
+
+	ipWhitelist, ipBlacklist, err := util.NormalizeIpWhiteBlackList(params.IpWhitelist, params.IpBlacklist)
+	if err != nil {
+		return "", err
+	}
 
 	userId := service.Session().GetUserId(ctx)
 	rid := service.Session().GetRid(ctx)
@@ -75,8 +79,8 @@ func (s *sApp) Create(ctx context.Context, params model.AppCreateReq) (string, e
 		NextResetAt:       common.GetNextResetAt(params.IsLimitQuota && params.IsCycleResetQuota, params.CyclePeriod, params.PeriodUnit, params.ResetMode),
 		IsBindGroup:       params.IsBindGroup,
 		Group:             params.Group,
-		IpWhitelist:       gstr.Split(gstr.Trim(params.IpWhitelist), "\n"),
-		IpBlacklist:       gstr.Split(gstr.Trim(params.IpBlacklist), "\n"),
+		IpWhitelist:       ipWhitelist,
+		IpBlacklist:       ipBlacklist,
 		Remark:            params.Remark,
 		Status:            params.Status,
 		UserId:            userId,
@@ -116,6 +120,11 @@ func (s *sApp) Create(ctx context.Context, params model.AppCreateReq) (string, e
 // 更新应用
 func (s *sApp) Update(ctx context.Context, params model.AppUpdateReq) error {
 
+	ipWhitelist, ipBlacklist, err := util.NormalizeIpWhiteBlackList(params.IpWhitelist, params.IpBlacklist)
+	if err != nil {
+		return err
+	}
+
 	oldData, err := dao.App.FindById(ctx, params.Id)
 	if err != nil {
 		logger.Error(ctx, err)
@@ -151,8 +160,8 @@ func (s *sApp) Update(ctx context.Context, params model.AppUpdateReq) error {
 		NextResetAt:       nextResetAt,
 		IsBindGroup:       params.IsBindGroup,
 		Group:             params.Group,
-		IpWhitelist:       gstr.Split(gstr.Trim(params.IpWhitelist), "\n"),
-		IpBlacklist:       gstr.Split(gstr.Trim(params.IpBlacklist), "\n"),
+		IpWhitelist:       ipWhitelist,
+		IpBlacklist:       ipBlacklist,
 		Remark:            params.Remark,
 		Status:            params.Status,
 	})

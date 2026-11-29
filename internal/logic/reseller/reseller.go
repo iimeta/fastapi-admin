@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/gogf/gf/v2/net/ghttp"
+	"github.com/gogf/gf/v2/os/gtime"
+	"github.com/iimeta/fastapi-admin/v2/internal/config"
 	"github.com/iimeta/fastapi-admin/v2/internal/consts"
 	"github.com/iimeta/fastapi-admin/v2/internal/dao"
 	"github.com/iimeta/fastapi-admin/v2/internal/errors"
@@ -82,8 +84,12 @@ func (s *sReseller) ChangePassword(ctx context.Context, params model.UserChangeP
 		return errors.New("账号信息有误")
 	}
 
-	if !crypto.VerifyPassword(account.Password, params.OldPassword+account.Salt) {
-		return errors.New("登录密码有误, 请重新输入")
+	session := service.Session().GetReseller(ctx)
+
+	if session == nil || !common.IsSkipOldPassword(session.IsCodeLogin, session.NeedChangePassword, session.PasswordExpireAt) {
+		if !crypto.VerifyPassword(account.Password, params.OldPassword+account.Salt) {
+			return errors.New("登录密码有误, 请重新输入")
+		}
 	}
 
 	if err = dao.Reseller.ChangePasswordByUserId(ctx, uid, params.NewPassword); err != nil {
@@ -99,8 +105,17 @@ func (s *sReseller) ChangePassword(ctx context.Context, params model.UserChangeP
 		return errors.New("修改密码失败")
 	}
 
-	// 修改密码后清除该账号的全部会话, 需要使用新密码重新登录
-	if rerr := service.Auth().RemoveResellerSessions(ctx, uid); rerr != nil {
+	if session != nil {
+
+		session.NeedChangePassword = false
+		session.PasswordExpireAt = common.PasswordExpireAt(gtime.TimestampMilli(), reseller.CreatedAt, config.Cfg.ResellerLoginRegister.PasswordExpireDays)
+
+		if err = service.Session().UpdateResellerSession(ctx, session); err != nil {
+			logger.Error(ctx, err)
+		}
+	}
+
+	if rerr := service.Auth().RemoveResellerSessions(ctx, uid, service.Session().GetToken(ctx)); rerr != nil {
 		logger.Error(ctx, rerr)
 	}
 
@@ -169,12 +184,14 @@ func (s *sReseller) ChangeEmail(ctx context.Context, params model.UserChangeEmai
 			}
 		} else {
 			if _, err := dao.Reseller.CreateAccount(ctx, &do.ResellerAccount{
-				Uid:      account.Uid,
-				UserId:   account.UserId,
-				Account:  params.Email,
-				Password: account.Password,
-				Salt:     account.Salt,
-				Status:   1,
+				Uid:             account.Uid,
+				UserId:          account.UserId,
+				Account:         params.Email,
+				Password:        account.Password,
+				Salt:            account.Salt,
+				TwoFactorSecret: account.TwoFactorSecret,
+				TwoFactorBindAt: account.TwoFactorBindAt,
+				Status:          1,
 			}); err != nil {
 				logger.Error(ctx, err)
 				return err

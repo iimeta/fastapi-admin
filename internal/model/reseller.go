@@ -67,6 +67,11 @@ type ResellerChangeStatusReq struct {
 	Status int    `json:"status,omitempty" d:"1"` // 状态[1:正常, 2:禁用, -1:删除]
 }
 
+// 重置代理商二步认证接口请求参数
+type ResellerResetTwoFactorReq struct {
+	Id string `json:"id,omitempty" v:"required"` // ID
+}
+
 // 删除代理商接口请求参数
 type ResellerDeleteReq struct {
 	Id   string `json:"id,omitempty"`   // ID
@@ -166,6 +171,11 @@ type Reseller struct {
 	LoginDomain             string   `json:"login_domain,omitempty"`              // 登录域名
 	NeedChangePassword      bool     `json:"need_change_password,omitempty"`      // 是否需要修改密码
 	PasswordExpireAt        int64    `json:"password_expire_at,omitempty"`        // 密码到期时间, 0表示不限制
+	NeedTwoFactor           bool     `json:"need_two_factor,omitempty"`           // 是否需要验证二步认证
+	NeedBindTwoFactor       bool     `json:"need_bind_two_factor,omitempty"`      // 是否需要绑定二步认证
+	IsCodeLogin             bool     `json:"is_code_login,omitempty"`             // 是否通过邮箱验证码登录
+	IsBindTwoFactor         bool     `json:"is_bind_two_factor,omitempty"`        // 是否已绑定二步认证
+	TwoFactorBindAt         string   `json:"two_factor_bind_at,omitempty"`        // 二步认证绑定时间
 	CreatedAt               string   `json:"created_at,omitempty"`                // 创建时间
 	UpdatedAt               string   `json:"updated_at,omitempty"`                // 更新时间
 }

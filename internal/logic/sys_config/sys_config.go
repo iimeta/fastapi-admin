@@ -130,6 +130,15 @@ func (s *sSysConfig) Update(ctx context.Context, params model.SysConfigUpdateReq
 			// 自定义管理端登录路径
 			ghttp.GetServer().AddStaticPath("/"+params.AdminLogin.Path, "./resource/fastapi-web/")
 		}
+	case "two_factor":
+		sysConfig = &do.SysConfig{TwoFactor: params.TwoFactor}
+	case "ip_blacklist":
+		if params.IpBlacklist != nil {
+			if params.IpBlacklist.Ips, err = util.NormalizeIpList("IP黑名单", params.IpBlacklist.Ips); err != nil {
+				return nil, err
+			}
+		}
+		sysConfig = &do.SysConfig{IpBlacklist: params.IpBlacklist}
 	case "auto_disabled_error":
 		sysConfig = &do.SysConfig{AutoDisabledError: params.AutoDisabledError}
 	case "auto_enable_error":
@@ -181,8 +190,18 @@ func (s *sSysConfig) Update(ctx context.Context, params model.SysConfigUpdateReq
 	case "model_agent_session_keep_task":
 		sysConfig = &do.SysConfig{ModelAgentSessionKeepTask: params.ModelAgentSessionKeepTask}
 	case "service_unavailable":
+		if params.ServiceUnavailable != nil {
+			if params.ServiceUnavailable.IpWhitelist, err = util.NormalizeIpList("IP白名单", params.ServiceUnavailable.IpWhitelist); err != nil {
+				return nil, err
+			}
+		}
 		sysConfig = &do.SysConfig{ServiceUnavailable: params.ServiceUnavailable}
 	case "general_api":
+		if params.GeneralApi != nil {
+			if params.GeneralApi.IpWhitelist, err = util.NormalizeIpList("IP白名单", params.GeneralApi.IpWhitelist); err != nil {
+				return nil, err
+			}
+		}
 		sysConfig = &do.SysConfig{GeneralApi: params.GeneralApi}
 	case "test":
 		sysConfig = &do.SysConfig{Test: params.Test}
@@ -266,6 +285,8 @@ func (s *sSysConfig) Detail(ctx context.Context) (*model.SysConfig, error) {
 		ResellerLoginRegister:     sysConfig.ResellerLoginRegister,
 		ResellerShieldError:       sysConfig.ResellerShieldError,
 		AdminLogin:                sysConfig.AdminLogin,
+		TwoFactor:                 sysConfig.TwoFactor,
+		IpBlacklist:               sysConfig.IpBlacklist,
 		AutoDisabledError:         sysConfig.AutoDisabledError,
 		AutoEnableError:           sysConfig.AutoEnableError,
 		AutoRetryError:            sysConfig.AutoRetryError,
@@ -331,6 +352,10 @@ func (s *sSysConfig) Reset(ctx context.Context, params model.SysConfigResetReq) 
 		sysConfigUpdateReq.ResellerShieldError = s.Default().ResellerShieldError
 	case "admin_login":
 		sysConfigUpdateReq.AdminLogin = s.Default().AdminLogin
+	case "two_factor":
+		sysConfigUpdateReq.TwoFactor = s.Default().TwoFactor
+	case "ip_blacklist":
+		sysConfigUpdateReq.IpBlacklist = s.Default().IpBlacklist
 	case "auto_disabled_error":
 		sysConfigUpdateReq.AutoDisabledError = s.Default().AutoDisabledError
 	case "auto_enable_error":
@@ -616,6 +641,20 @@ func (s *sSysConfig) Init(ctx context.Context) (sysConfig *entity.SysConfig, err
 		}
 	}
 
+	if sysConfig.TwoFactor == nil {
+		if sysConfig, err = s.Reset(ctx, model.SysConfigResetReq{Action: "two_factor"}); err != nil {
+			logger.Error(ctx, err)
+			return nil, err
+		}
+	}
+
+	if sysConfig.IpBlacklist == nil {
+		if sysConfig, err = s.Reset(ctx, model.SysConfigResetReq{Action: "ip_blacklist"}); err != nil {
+			logger.Error(ctx, err)
+			return nil, err
+		}
+	}
+
 	return sysConfig, nil
 }
 
@@ -722,6 +761,7 @@ func (s *sSysConfig) Default() *do.SysConfig {
 			SessionExpire:            3600 * 6,
 			FirstLoginChangePassword: true,
 			PasswordExpireDays:       90,
+			TwoFactor:                true,
 		},
 		UserShieldError: &common.UserShieldError{
 			Open: true,
@@ -744,6 +784,7 @@ func (s *sSysConfig) Default() *do.SysConfig {
 			SessionExpire:            3600 * 6,
 			FirstLoginChangePassword: true,
 			PasswordExpireDays:       90,
+			TwoFactor:                true,
 		},
 		ResellerShieldError: &common.ResellerShieldError{
 			Open: true,
@@ -766,6 +807,16 @@ func (s *sSysConfig) Default() *do.SysConfig {
 			Path:                     "admin",
 			FirstLoginChangePassword: true,
 			PasswordExpireDays:       90,
+			TwoFactor:                true,
+		},
+		TwoFactor: &common.TwoFactor{
+			Open:        false,
+			Force:       false,
+			MaxFailures: 5,
+			LockMinutes: 30,
+		},
+		IpBlacklist: &common.IpBlacklist{
+			Ips: []string{},
 		},
 		AutoDisabledError: &common.AutoDisabledError{
 			Open: true,

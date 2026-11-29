@@ -17,11 +17,15 @@ type UserInfoRes struct {
 	ExpiresAt          string `json:"expires_at,omitempty"`           // 过期时间
 	Rid                int    `json:"rid,omitempty"`                  // 代理商ID
 	NeedChangePassword bool   `json:"need_change_password,omitempty"` // 是否需要修改密码
+	SkipOldPassword    bool   `json:"skip_old_password,omitempty"`    // 修改密码时是否无需输入原密码
+	NeedTwoFactor      bool   `json:"need_two_factor,omitempty"`      // 是否需要验证二步认证
+	NeedBindTwoFactor  bool   `json:"need_bind_two_factor,omitempty"` // 是否需要绑定二步认证
+	TwoFactorForce     bool   `json:"two_factor_force,omitempty"`     // 是否强制绑定二步认证
 }
 
 // 用户修改密码接口请求参数
 type UserChangePasswordReq struct {
-	OldPassword string `json:"old_password,omitempty" v:"required"`
+	OldPassword string `json:"old_password,omitempty"` // 原密码, 通过邮箱验证码登录且需强制修改密码时可为空
 	NewPassword string `json:"new_password,omitempty" v:"required|min-length:6"`
 }
 
@@ -97,6 +101,11 @@ type UserChangeQuotaExpireReq struct {
 type UserChangeStatusReq struct {
 	Id     string `json:"id,omitempty"`           // ID
 	Status int    `json:"status,omitempty" d:"1"` // 状态[1:正常, 2:禁用, -1:删除]
+}
+
+// 重置用户二步认证接口请求参数
+type UserResetTwoFactorReq struct {
+	Id string `json:"id,omitempty" v:"required"` // ID
 }
 
 // 删除用户接口请求参数
@@ -204,6 +213,11 @@ type User struct {
 	LoginDomain             string              `json:"login_domain,omitempty"`              // 登录域名
 	NeedChangePassword      bool                `json:"need_change_password,omitempty"`      // 是否需要修改密码
 	PasswordExpireAt        int64               `json:"password_expire_at,omitempty"`        // 密码到期时间, 0表示不限制
+	NeedTwoFactor           bool                `json:"need_two_factor,omitempty"`           // 是否需要验证二步认证
+	NeedBindTwoFactor       bool                `json:"need_bind_two_factor,omitempty"`      // 是否需要绑定二步认证
+	IsCodeLogin             bool                `json:"is_code_login,omitempty"`             // 是否通过邮箱验证码登录
+	IsBindTwoFactor         bool                `json:"is_bind_two_factor,omitempty"`        // 是否已绑定二步认证
+	TwoFactorBindAt         string              `json:"two_factor_bind_at,omitempty"`        // 二步认证绑定时间
 	CreatedAt               string              `json:"created_at,omitempty"`                // 创建时间
 	ExpiresAt               string              `json:"expires_at,omitempty"`                // 过期时间
 	UpdatedAt               string              `json:"updated_at,omitempty"`                // 更新时间

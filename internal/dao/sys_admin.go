@@ -43,3 +43,27 @@ func (d *SysAdminDao) ChangePassword(ctx context.Context, uid string, password s
 
 	return nil
 }
+
+func (d *SysAdminDao) ChangeTwoFactor(ctx context.Context, uid string, secret string) error {
+
+	update := bson.M{
+		"two_factor_secret":  secret,
+		"two_factor_bind_at": gtime.TimestampMilli(),
+	}
+
+	if secret == "" {
+		update = bson.M{
+			"$unset": bson.M{
+				"two_factor_secret":  1,
+				"two_factor_bind_at": 1,
+			},
+		}
+	}
+
+	if err := SysAdmin.UpdateById(ctx, uid, update); err != nil {
+		logger.Error(ctx, err)
+		return err
+	}
+
+	return nil
+}

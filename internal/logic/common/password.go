@@ -27,3 +27,8 @@ func PasswordExpireAt(passwordUpdatedAt, createdAt int64, expireDays int) int64 
 func IsPasswordExpired(expireAt int64) bool {
 	return expireAt > 0 && gtime.TimestampMilli() > expireAt
 }
+
+// 修改密码时是否无需输入原密码, 通过邮箱验证码登录且需强制修改密码时, 已验证邮箱归属, 与找回密码一致无需原密码
+func IsSkipOldPassword(isCodeLogin, needChangePassword bool, passwordExpireAt int64) bool {
+	return isCodeLogin && (needChangePassword || IsPasswordExpired(passwordExpireAt))
+}

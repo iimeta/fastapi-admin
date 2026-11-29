@@ -354,6 +354,27 @@ func (s *sAdminReseller) ChangeStatus(ctx context.Context, params model.Reseller
 	return nil
 }
 
+// 重置代理商二步认证
+func (s *sAdminReseller) ResetTwoFactor(ctx context.Context, params model.ResellerResetTwoFactorReq) error {
+
+	reseller, err := dao.Reseller.FindById(ctx, params.Id)
+	if err != nil {
+		logger.Error(ctx, err)
+		return errors.New("代理商不存在")
+	}
+
+	if err = dao.Reseller.ChangeTwoFactorByUserId(ctx, reseller.UserId, ""); err != nil {
+		logger.Error(ctx, err)
+		return err
+	}
+
+	if _, err = redis.Del(ctx, fmt.Sprintf(consts.LOCK_TWO_FACTOR, fmt.Sprintf("%s:%d", consts.SESSION_RESELLER, reseller.UserId))); err != nil {
+		logger.Error(ctx, err)
+	}
+
+	return nil
+}
+
 // 删除代理商
 func (s *sAdminReseller) Delete(ctx context.Context, params model.ResellerDeleteReq) error {
 
@@ -625,6 +646,8 @@ func (s *sAdminReseller) Detail(ctx context.Context, id string) (*model.Reseller
 		LoginIP:                 account.LoginIP,
 		LoginTime:               util.FormatDateTime(account.LoginTime),
 		LoginDomain:             account.LoginDomain,
+		IsBindTwoFactor:         account.TwoFactorSecret != "",
+		TwoFactorBindAt:         util.FormatDateTime(account.TwoFactorBindAt),
 		CreatedAt:               util.FormatDateTime(reseller.CreatedAt),
 		UpdatedAt:               util.FormatDateTime(reseller.UpdatedAt),
 	}, nil
@@ -743,6 +766,7 @@ func (s *sAdminReseller) Page(ctx context.Context, params model.ResellerPageReq)
 			QuotaExpiresAt:     util.FormatDateTime(result.QuotaExpiresAt),
 			Groups:             result.Groups,
 			Account:            accountMap[result.UserId].Account,
+			IsBindTwoFactor:    accountMap[result.UserId].TwoFactorSecret != "",
 			Remark:             result.Remark,
 			Status:             result.Status,
 			CreatedAt:          util.FormatDateTimeMonth(result.CreatedAt),

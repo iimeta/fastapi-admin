@@ -12,7 +12,6 @@ import (
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/grpool"
 	"github.com/gogf/gf/v2/os/gtime"
-	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
 	"github.com/iimeta/fastapi-admin/v2/internal/config"
 	"github.com/iimeta/fastapi-admin/v2/internal/consts"
@@ -81,6 +80,11 @@ func (s *sAppKey) Create(ctx context.Context, params model.AppKeyCreateReq) (str
 // 应用密钥配置
 func (s *sAppKey) Config(ctx context.Context, params model.AppKeyConfigReq) (k string, err error) {
 
+	ipWhitelist, ipBlacklist, err := util.NormalizeIpWhiteBlackList(params.IpWhitelist, params.IpBlacklist)
+	if err != nil {
+		return "", err
+	}
+
 	var (
 		keyInfo *entity.AppKey
 		oldData *entity.AppKey
@@ -105,8 +109,8 @@ func (s *sAppKey) Config(ctx context.Context, params model.AppKeyConfigReq) (k s
 			NextResetAt:         common.GetNextResetAt(params.IsLimitQuota && params.IsCycleResetQuota, params.CyclePeriod, params.PeriodUnit, params.ResetMode),
 			IsBindGroup:         params.IsBindGroup,
 			Group:               params.Group,
-			IpWhitelist:         gstr.Split(gstr.Trim(params.IpWhitelist), "\n"),
-			IpBlacklist:         gstr.Split(gstr.Trim(params.IpBlacklist), "\n"),
+			IpWhitelist:         ipWhitelist,
+			IpBlacklist:         ipBlacklist,
 			Remark:              params.Remark,
 			Status:              params.Status,
 		}
@@ -623,6 +627,12 @@ func (s *sAppKey) Group(ctx context.Context, params model.AppKeyGroupReq) error 
 // 应用密钥批量操作
 func (s *sAppKey) BatchOperate(ctx context.Context, params model.AppKeyBatchOperateReq) (keys string, err error) {
 
+	// 批量更新为异步执行, 需在提交前校验IP名单, 避免格式错误时仅记录日志而提示成功
+	ipWhitelist, ipBlacklist, err := util.NormalizeIpWhiteBlackList(params.IpWhitelist, params.IpBlacklist)
+	if err != nil {
+		return "", err
+	}
+
 	userId := service.Session().GetUserId(ctx)
 
 	switch params.Action {
@@ -684,8 +694,8 @@ func (s *sAppKey) BatchOperate(ctx context.Context, params model.AppKeyBatchOper
 				NextResetAt:         common.GetNextResetAt(params.IsLimitQuota && params.IsCycleResetQuota, params.CyclePeriod, params.PeriodUnit, params.ResetMode),
 				IsBindGroup:         params.IsBindGroup,
 				Group:               params.Group,
-				IpWhitelist:         gstr.Split(gstr.Trim(params.IpWhitelist), "\n"),
-				IpBlacklist:         gstr.Split(gstr.Trim(params.IpBlacklist), "\n"),
+				IpWhitelist:         ipWhitelist,
+				IpBlacklist:         ipBlacklist,
 				Remark:              params.Remark,
 				Status:              1,
 			}

@@ -21,6 +21,8 @@ type (
 		ChangeQuotaExpire(ctx context.Context, params model.UserChangeQuotaExpireReq) error
 		// 更改用户状态
 		ChangeStatus(ctx context.Context, params model.UserChangeStatusReq) error
+		// 重置用户二步认证
+		ResetTwoFactor(ctx context.Context, params model.UserResetTwoFactorReq) error
 		// 删除用户
 		Delete(ctx context.Context, params model.UserDeleteReq) error
 		// 用户详情

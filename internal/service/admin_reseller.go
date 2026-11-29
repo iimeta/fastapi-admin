@@ -21,6 +21,8 @@ type (
 		ChangeQuotaExpire(ctx context.Context, params model.ResellerChangeQuotaExpireReq) error
 		// 更改代理商状态
 		ChangeStatus(ctx context.Context, params model.ResellerChangeStatusReq) error
+		// 重置代理商二步认证
+		ResetTwoFactor(ctx context.Context, params model.ResellerResetTwoFactorReq) error
 		// 删除代理商
 		Delete(ctx context.Context, params model.ResellerDeleteReq) error
 		// 代理商详情

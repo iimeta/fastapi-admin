@@ -44,5 +44,6 @@ import (
 	_ "github.com/iimeta/fastapi-admin/v2/internal/logic/task_image"
 	_ "github.com/iimeta/fastapi-admin/v2/internal/logic/task_video"
 	_ "github.com/iimeta/fastapi-admin/v2/internal/logic/ticket"
+	_ "github.com/iimeta/fastapi-admin/v2/internal/logic/two_factor"
 	_ "github.com/iimeta/fastapi-admin/v2/internal/logic/user"
 )

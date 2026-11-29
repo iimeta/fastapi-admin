@@ -16,6 +16,7 @@ import (
 	"github.com/gogf/gf/v2/os/gcmd"
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/gfile"
+	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/iimeta/fastapi-admin/v2/internal/config"
 	"github.com/iimeta/fastapi-admin/v2/internal/consts"
@@ -372,6 +373,23 @@ func beforeServeHook(r *ghttp.Request) {
 		r.Response.WriteStatus(http.StatusBadRequest)
 		r.ExitAll()
 	}
+
+	// IP黑名单拦截所有请求, 响应格式与API端保持一致
+	if config.Cfg.IpBlacklist != nil && util.IsIpBlacklisted(util.GetClientIp(r), config.Cfg.IpBlacklist.Ips) {
+		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIp: %s, URI: %s", util.GetClientIp(r), r.RequestURI)
+		errorPrefix := "fastapi"
+		if config.Cfg.Core != nil && config.Cfg.Core.ErrorPrefix != "" {
+			errorPrefix = config.Cfg.Core.ErrorPrefix
+		}
+		r.Response.Header().Set("Content-Type", "application/json")
+		r.Response.WriteStatus(http.StatusForbidden, g.Map{"error": g.Map{
+			"code":    "forbidden",
+			"message": fmt.Sprintf("Forbidden. TraceId: %s Timestamp: %d", gtrace.GetTraceID(r.GetCtx()), gtime.TimestampMilli()),
+			"type":    errorPrefix + "_request_error",
+			"param":   nil,
+		}})
+		r.ExitAll()
+	}
 }
 
 func authMiddleware(r *ghttp.Request) {
@@ -467,10 +485,29 @@ func authMiddleware(r *ghttp.Request) {
 		return
 	}
 
-	// 首次登录或密码已过有效期时, 修改密码前仅放行修改密码、用户信息和退出登录接口
-	if isNeedChangePassword(r.GetCtx()) && !isNeedChangePasswordAllowedPath(r.URL.Path) {
+	needTwoFactor, needBindTwoFactor := isNeedTwoFactor(r.GetCtx())
+	needChangePassword := isNeedChangePassword(r.GetCtx())
+
+	// 已绑定二步认证时, 验证动态码前仅放行验证、用户信息和退出登录接口
+	if needTwoFactor && !isNeedTwoFactorAllowedPath(r.URL.Path) {
+		r.Response.Header().Set("Content-Type", "application/json")
+		r.Response.WriteStatus(http.StatusForbidden, g.Map{"code": consts.CODE_NEED_TWO_FACTOR, "message": "请先完成二步认证"})
+		r.Exit()
+		return
+	}
+
+	// 首次登录或密码已过有效期时, 修改密码前仅放行修改密码、用户信息和退出登录接口, 已绑定二步认证的需先完成验证
+	if needChangePassword && !needTwoFactor && !isNeedChangePasswordAllowedPath(r.URL.Path) {
 		r.Response.Header().Set("Content-Type", "application/json")
 		r.Response.WriteStatus(http.StatusForbidden, g.Map{"code": consts.CODE_NEED_CHANGE_PASSWORD, "message": "请先修改密码"})
+		r.Exit()
+		return
+	}
+
+	// 已开启二步认证但未绑定时, 修改密码后才进行绑定, 绑定或跳过前仅放行绑定相关、用户信息和退出登录接口
+	if needBindTwoFactor && !needChangePassword && !isNeedBindTwoFactorAllowedPath(r.URL.Path) {
+		r.Response.Header().Set("Content-Type", "application/json")
+		r.Response.WriteStatus(http.StatusForbidden, g.Map{"code": consts.CODE_NEED_BIND_TWO_FACTOR, "message": "请先绑定二步认证"})
 		r.Exit()
 		return
 	}
@@ -637,6 +674,53 @@ func isNeedChangePasswordAllowedPath(path string) bool {
 
 	switch path {
 	case "/api/v1/user/change/password", "/api/v1/user/info", "/api/v1/auth/logout":
+		return true
+	}
+
+	return false
+}
+
+// 当前会话是否需要先验证或绑定二步认证, 登录后关闭了二步认证的不再拦截
+func isNeedTwoFactor(ctx context.Context) (needTwoFactor, needBindTwoFactor bool) {
+
+	if !logiccommon.IsTwoFactorOpen(service.Session().GetRole(ctx)) {
+		return false, false
+	}
+
+	if service.Session().IsUserRole(ctx) {
+		if user := service.Session().GetUser(ctx); user != nil {
+			return user.NeedTwoFactor, user.NeedBindTwoFactor
+		}
+	} else if service.Session().IsResellerRole(ctx) {
+		if reseller := service.Session().GetReseller(ctx); reseller != nil {
+			return reseller.NeedTwoFactor, reseller.NeedBindTwoFactor
+		}
+	} else if service.Session().IsAdminRole(ctx) {
+		if admin := service.Session().GetAdmin(ctx); admin != nil {
+			return admin.NeedTwoFactor, admin.NeedBindTwoFactor
+		}
+	}
+
+	return false, false
+}
+
+// 未验证二步认证时允许访问的接口
+func isNeedTwoFactorAllowedPath(path string) bool {
+
+	switch path {
+	case "/api/v1/user/two/factor/verify", "/api/v1/user/two/factor/info", "/api/v1/user/info", "/api/v1/auth/logout":
+		return true
+	}
+
+	return false
+}
+
+// 未绑定二步认证时允许访问的接口
+func isNeedBindTwoFactorAllowedPath(path string) bool {
+
+	switch path {
+	case "/api/v1/user/two/factor/secret", "/api/v1/user/two/factor/bind", "/api/v1/user/two/factor/skip",
+		"/api/v1/user/two/factor/info", "/api/v1/user/info", "/api/v1/auth/logout":
 		return true
 	}
 

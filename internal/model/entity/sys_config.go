@@ -20,6 +20,8 @@ type SysConfig struct {
 	ResellerLoginRegister     *common.ResellerLoginRegister     `bson:"reseller_login_register,omitempty"`       // 代理商登录注册
 	ResellerShieldError       *common.ResellerShieldError       `bson:"reseller_shield_error,omitempty"`         // 代理商屏蔽错误
 	AdminLogin                *common.AdminLogin                `bson:"admin_login,omitempty"`                   // 管理员登录
+	TwoFactor                 *common.TwoFactor                 `bson:"two_factor,omitempty"`                    // 二步认证
+	IpBlacklist               *common.IpBlacklist               `bson:"ip_blacklist,omitempty"`                  // IP黑名单
 	AutoDisabledError         *common.AutoDisabledError         `bson:"auto_disabled_error,omitempty"`           // 自动禁用错误
 	AutoEnableError           *common.AutoEnableError           `bson:"auto_enable_error,omitempty"`             // 自动启用错误
 	AutoRetryError            *common.AutoRetryError            `bson:"auto_retry_error,omitempty"`              // 自动重试错误

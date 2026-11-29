@@ -19,6 +19,8 @@ type (
 		Login(ctx context.Context, params model.LoginReq) (res *model.LoginRes, err error)
 		// 退出登录
 		Logout(ctx context.Context) error
+		// 清除指定Token的会话
+		RemoveSession(ctx context.Context, token string) error
 		// 找回密码
 		Forget(ctx context.Context, params model.ForgetReq) error
 		// 生成用户Token
@@ -39,10 +41,18 @@ type (
 		GetAdminByToken(ctx context.Context, token string) (*model.SysAdmin, error)
 		// 根据Token更新管理员信息
 		UpdateAdminByToken(ctx context.Context, token string, admin *model.SysAdmin) error
+		// 完成二步认证后续期用户会话, 恢复为正常的会话过期时间
+		RenewUserSession(ctx context.Context, token string, user *model.User) error
+		// 完成二步认证后续期代理商会话, 恢复为正常的会话过期时间
+		RenewResellerSession(ctx context.Context, token string, reseller *model.Reseller) error
+		// 完成二步认证后续期管理员会话, 恢复为正常的会话过期时间
+		RenewAdminSession(ctx context.Context, token string, admin *model.SysAdmin) error
 		// 清除用户的全部会话
 		RemoveUserSessions(ctx context.Context, userId int, exceptToken ...string) error
 		// 清除代理商的全部会话
 		RemoveResellerSessions(ctx context.Context, userId int, exceptToken ...string) error
+		// 清除管理员的全部会话
+		RemoveAdminSessions(ctx context.Context, id string, exceptToken ...string) error
 	}
 )
 

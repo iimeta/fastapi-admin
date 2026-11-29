@@ -1,0 +1,1 @@
+import{d as o,E as r,F as a}from"./arco.bd01029a.js";import{f as s,h as n}from"./vue.fb25b4a9.js";import"./chart.9cbe2f8e.js";const d=o({__name:"index",setup(p){const e=s(),t=n().params.path;return e.replace({path:t}),(u,m)=>(r(),a("div"))}});export{d as default};

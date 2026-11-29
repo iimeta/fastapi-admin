@@ -551,6 +551,9 @@ func (s *sAuth) Login(ctx context.Context, params model.LoginReq) (res *model.Lo
 	ip := util.GetClientIp(r)
 	token := ""
 	needChangePassword := false
+	needTwoFactor := false
+	needBindTwoFactor := false
+	isTwoFactorOpen := common.IsTwoFactorOpen(params.Channel)
 
 	if params.Channel == consts.USER_CHANNEL {
 
@@ -646,6 +649,12 @@ func (s *sAuth) Login(ctx context.Context, params model.LoginReq) (res *model.Lo
 
 		passwordExpireAt := common.PasswordExpireAt(account.PasswordUpdatedAt, user.CreatedAt, config.Cfg.UserLoginRegister.PasswordExpireDays)
 
+		// 已绑定需先验证动态码, 未绑定需先完成修改密码再绑定
+		if isTwoFactorOpen {
+			needTwoFactor = account.TwoFactorSecret != ""
+			needBindTwoFactor = account.TwoFactorSecret == ""
+		}
+
 		if token, err = s.GenUserToken(ctx, &model.User{
 			Id:                 user.Id,
 			UserId:             user.UserId,
@@ -660,6 +669,9 @@ func (s *sAuth) Login(ctx context.Context, params model.LoginReq) (res *model.Lo
 			Account:            account.Account,
 			NeedChangePassword: account.NeedChangePassword,
 			PasswordExpireAt:   passwordExpireAt,
+			NeedTwoFactor:      needTwoFactor,
+			NeedBindTwoFactor:  needBindTwoFactor,
+			IsCodeLogin:        params.Method == consts.METHOD_CODE,
 			CreatedAt:          util.FormatDateTime(user.CreatedAt),
 			ExpiresAt:          util.FormatDateTime(user.ExpiresAt),
 			UpdatedAt:          util.FormatDateTime(user.UpdatedAt),
@@ -751,6 +763,12 @@ func (s *sAuth) Login(ctx context.Context, params model.LoginReq) (res *model.Lo
 
 		passwordExpireAt := common.PasswordExpireAt(accountInfo.PasswordUpdatedAt, reseller.CreatedAt, config.Cfg.ResellerLoginRegister.PasswordExpireDays)
 
+		// 已绑定需先验证动态码, 未绑定需先完成修改密码再绑定
+		if isTwoFactorOpen {
+			needTwoFactor = accountInfo.TwoFactorSecret != ""
+			needBindTwoFactor = accountInfo.TwoFactorSecret == ""
+		}
+
 		if token, err = s.GenResellerToken(ctx, &model.Reseller{
 			Id:                 reseller.Id,
 			UserId:             reseller.UserId,
@@ -764,6 +782,9 @@ func (s *sAuth) Login(ctx context.Context, params model.LoginReq) (res *model.Lo
 			Account:            accountInfo.Account,
 			NeedChangePassword: accountInfo.NeedChangePassword,
 			PasswordExpireAt:   passwordExpireAt,
+			NeedTwoFactor:      needTwoFactor,
+			NeedBindTwoFactor:  needBindTwoFactor,
+			IsCodeLogin:        params.Method == consts.METHOD_CODE,
 			CreatedAt:          util.FormatDateTime(reseller.CreatedAt),
 			UpdatedAt:          util.FormatDateTime(reseller.UpdatedAt),
 		}, true); err != nil {
@@ -847,6 +868,12 @@ func (s *sAuth) Login(ctx context.Context, params model.LoginReq) (res *model.Lo
 
 		passwordExpireAt := common.PasswordExpireAt(admin.PasswordUpdatedAt, admin.CreatedAt, config.Cfg.AdminLogin.PasswordExpireDays)
 
+		// 已绑定需先验证动态码, 未绑定需先完成修改密码再绑定
+		if isTwoFactorOpen {
+			needTwoFactor = admin.TwoFactorSecret != ""
+			needBindTwoFactor = admin.TwoFactorSecret == ""
+		}
+
 		if token, err = s.GenAdminToken(ctx, &model.SysAdmin{
 			Id:                 admin.Id,
 			UserId:             admin.UserId,
@@ -859,6 +886,9 @@ func (s *sAuth) Login(ctx context.Context, params model.LoginReq) (res *model.Lo
 			Status:             admin.Status,
 			NeedChangePassword: admin.NeedChangePassword,
 			PasswordExpireAt:   passwordExpireAt,
+			NeedTwoFactor:      needTwoFactor,
+			NeedBindTwoFactor:  needBindTwoFactor,
+			IsCodeLogin:        params.Method == consts.METHOD_CODE,
 			CreatedAt:          admin.CreatedAt,
 			UpdatedAt:          admin.UpdatedAt,
 		}, true); err != nil {
@@ -876,6 +906,10 @@ func (s *sAuth) Login(ctx context.Context, params model.LoginReq) (res *model.Lo
 		Token:              token,
 		ExpiresIn:          config.Cfg.UserLoginRegister.SessionExpire,
 		NeedChangePassword: needChangePassword,
+		SkipOldPassword:    params.Method == consts.METHOD_CODE && needChangePassword,
+		NeedTwoFactor:      needTwoFactor,
+		NeedBindTwoFactor:  needBindTwoFactor,
+		TwoFactorForce:     common.IsTwoFactorForce(params.Channel),
 	}
 
 	if params.Channel == consts.ADMIN_CHANNEL {
@@ -892,6 +926,16 @@ func (s *sAuth) Logout(ctx context.Context) error {
 
 	token := g.RequestFromCtx(ctx).GetHeader("Authorization")
 	token = strings.TrimSpace(strings.TrimPrefix(token, "Bearer"))
+
+	return s.RemoveSession(ctx, token)
+}
+
+// 清除指定Token的会话
+func (s *sAuth) RemoveSession(ctx context.Context, token string) error {
+
+	if token == "" {
+		return nil
+	}
 
 	key := fmt.Sprintf(consts.USER_SESSION, token)
 
@@ -1021,6 +1065,10 @@ func (s *sAuth) Forget(ctx context.Context, params model.ForgetReq) error {
 			logger.Error(ctx, err)
 			return errors.New("找回密码失败")
 		}
+
+		if err = s.RemoveAdminSessions(ctx, admin.Id); err != nil {
+			logger.Error(ctx, err)
+		}
 	}
 
 	_ = service.Common().DelCode(ctx, consts.SCENE_FORGET_PASSWORD, params.Account)
@@ -1033,20 +1081,21 @@ func (s *sAuth) Forget(ctx context.Context, params model.ForgetReq) error {
 func (s *sAuth) GenUserToken(ctx context.Context, user *model.User, isSaveSession bool) (token string, err error) {
 
 	token = util.NewKey(consts.USER_TOKEN_PREFIX, 32, gconv.String(user.UserId))
+	sessionExpire := twoFactorSessionExpire(config.Cfg.UserLoginRegister.SessionExpire, user.NeedTwoFactor || user.NeedBindTwoFactor)
 
 	if isSaveSession {
 
-		if err = redis.SetEX(ctx, fmt.Sprintf(consts.USER_SESSION, token), gjson.MustEncodeString(user), int64(config.Cfg.UserLoginRegister.SessionExpire)); err != nil {
+		if err = redis.SetEX(ctx, fmt.Sprintf(consts.USER_SESSION, token), gjson.MustEncodeString(user), sessionExpire); err != nil {
 			logger.Errorf(ctx, "GenUserToken key: %s, error: %v", fmt.Sprintf(consts.USER_SESSION, token), err)
 			return
 		}
 
-		if err = saveSessionToken(ctx, fmt.Sprintf(consts.USER_SESSION_TOKENS, user.UserId), token, int64(config.Cfg.UserLoginRegister.SessionExpire)); err != nil {
+		if err = saveSessionToken(ctx, fmt.Sprintf(consts.USER_SESSION_TOKENS, user.UserId), token, sessionExpire); err != nil {
 			logger.Errorf(ctx, "GenUserToken userId: %d, error: %v", user.UserId, err)
 			return
 		}
 
-		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.USER_SESSION, token), user, sessionCacheTTL(config.Cfg.UserLoginRegister.SessionExpire)); err != nil {
+		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.USER_SESSION, token), user, sessionCacheTTL(sessionExpire)); err != nil {
 			logger.Errorf(ctx, "GenUserToken key: %s, error: %v", fmt.Sprintf(consts.USER_SESSION, token), err)
 			return
 		}
@@ -1132,20 +1181,21 @@ func (s *sAuth) UpdateUserByToken(ctx context.Context, token string, user *model
 func (s *sAuth) GenResellerToken(ctx context.Context, reseller *model.Reseller, isSaveSession bool) (token string, err error) {
 
 	token = util.NewKey(consts.RESELLER_TOKEN_PREFIX, 32, gconv.String(reseller.UserId))
+	sessionExpire := twoFactorSessionExpire(config.Cfg.ResellerLoginRegister.SessionExpire, reseller.NeedTwoFactor || reseller.NeedBindTwoFactor)
 
 	if isSaveSession {
 
-		if err = redis.SetEX(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), gjson.MustEncodeString(reseller), int64(config.Cfg.ResellerLoginRegister.SessionExpire)); err != nil {
+		if err = redis.SetEX(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), gjson.MustEncodeString(reseller), sessionExpire); err != nil {
 			logger.Errorf(ctx, "GenResellerToken key: %s, error: %v", fmt.Sprintf(consts.RESELLER_SESSION, token), err)
 			return
 		}
 
-		if err = saveSessionToken(ctx, fmt.Sprintf(consts.RESELLER_SESSION_TOKENS, reseller.UserId), token, int64(config.Cfg.ResellerLoginRegister.SessionExpire)); err != nil {
+		if err = saveSessionToken(ctx, fmt.Sprintf(consts.RESELLER_SESSION_TOKENS, reseller.UserId), token, sessionExpire); err != nil {
 			logger.Errorf(ctx, "GenResellerToken userId: %d, error: %v", reseller.UserId, err)
 			return
 		}
 
-		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), reseller, sessionCacheTTL(config.Cfg.ResellerLoginRegister.SessionExpire)); err != nil {
+		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), reseller, sessionCacheTTL(sessionExpire)); err != nil {
 			logger.Errorf(ctx, "GenResellerToken key: %s, error: %v", fmt.Sprintf(consts.RESELLER_SESSION, token), err)
 			return
 		}
@@ -1212,15 +1262,21 @@ func (s *sAuth) UpdateResellerByToken(ctx context.Context, token string, reselle
 func (s *sAuth) GenAdminToken(ctx context.Context, admin *model.SysAdmin, isSaveSession bool) (token string, err error) {
 
 	token = util.NewKey(consts.ADMIN_TOKEN_PREFIX, 32, admin.Id)
+	sessionExpire := twoFactorSessionExpire(config.Cfg.AdminLogin.SessionExpire, admin.NeedTwoFactor || admin.NeedBindTwoFactor)
 
 	if isSaveSession {
 
-		if err = redis.SetEX(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), gjson.MustEncodeString(admin), int64(config.Cfg.AdminLogin.SessionExpire)); err != nil {
+		if err = redis.SetEX(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), gjson.MustEncodeString(admin), sessionExpire); err != nil {
 			logger.Errorf(ctx, "GenAdminToken key: %s, error: %v", fmt.Sprintf(consts.ADMIN_SESSION, token), err)
 			return
 		}
 
-		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), admin, sessionCacheTTL(config.Cfg.AdminLogin.SessionExpire)); err != nil {
+		if err = saveSessionToken(ctx, fmt.Sprintf(consts.ADMIN_SESSION_TOKENS, admin.Id), token, sessionExpire); err != nil {
+			logger.Errorf(ctx, "GenAdminToken id: %s, error: %v", admin.Id, err)
+			return
+		}
+
+		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), admin, sessionCacheTTL(sessionExpire)); err != nil {
 			logger.Errorf(ctx, "GenAdminToken key: %s, error: %v", fmt.Sprintf(consts.ADMIN_SESSION, token), err)
 			return
 		}
@@ -1283,6 +1339,75 @@ func (s *sAuth) UpdateAdminByToken(ctx context.Context, token string, admin *mod
 	return nil
 }
 
+// 完成二步认证后续期用户会话, 恢复为正常的会话过期时间
+func (s *sAuth) RenewUserSession(ctx context.Context, token string, user *model.User) error {
+
+	sessionExpire := int64(config.Cfg.UserLoginRegister.SessionExpire)
+
+	if err := redis.SetEX(ctx, fmt.Sprintf(consts.USER_SESSION, token), gjson.MustEncodeString(user), sessionExpire); err != nil {
+		logger.Errorf(ctx, "RenewUserSession key: %s, error: %v", fmt.Sprintf(consts.USER_SESSION, token), err)
+		return err
+	}
+
+	if err := saveSessionToken(ctx, fmt.Sprintf(consts.USER_SESSION_TOKENS, user.UserId), token, sessionExpire); err != nil {
+		logger.Errorf(ctx, "RenewUserSession userId: %d, error: %v", user.UserId, err)
+		return err
+	}
+
+	if err := s.tokenCache.Set(ctx, fmt.Sprintf(consts.USER_SESSION, token), user, sessionCacheTTL(sessionExpire)); err != nil {
+		logger.Errorf(ctx, "RenewUserSession key: %s, error: %v", fmt.Sprintf(consts.USER_SESSION, token), err)
+		return err
+	}
+
+	return nil
+}
+
+// 完成二步认证后续期代理商会话, 恢复为正常的会话过期时间
+func (s *sAuth) RenewResellerSession(ctx context.Context, token string, reseller *model.Reseller) error {
+
+	sessionExpire := int64(config.Cfg.ResellerLoginRegister.SessionExpire)
+
+	if err := redis.SetEX(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), gjson.MustEncodeString(reseller), sessionExpire); err != nil {
+		logger.Errorf(ctx, "RenewResellerSession key: %s, error: %v", fmt.Sprintf(consts.RESELLER_SESSION, token), err)
+		return err
+	}
+
+	if err := saveSessionToken(ctx, fmt.Sprintf(consts.RESELLER_SESSION_TOKENS, reseller.UserId), token, sessionExpire); err != nil {
+		logger.Errorf(ctx, "RenewResellerSession userId: %d, error: %v", reseller.UserId, err)
+		return err
+	}
+
+	if err := s.tokenCache.Set(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), reseller, sessionCacheTTL(sessionExpire)); err != nil {
+		logger.Errorf(ctx, "RenewResellerSession key: %s, error: %v", fmt.Sprintf(consts.RESELLER_SESSION, token), err)
+		return err
+	}
+
+	return nil
+}
+
+// 完成二步认证后续期管理员会话, 恢复为正常的会话过期时间
+func (s *sAuth) RenewAdminSession(ctx context.Context, token string, admin *model.SysAdmin) error {
+
+	sessionExpire := int64(config.Cfg.AdminLogin.SessionExpire)
+
+	if err := redis.SetEX(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), gjson.MustEncodeString(admin), sessionExpire); err != nil {
+		logger.Errorf(ctx, "RenewAdminSession key: %s, error: %v", fmt.Sprintf(consts.ADMIN_SESSION, token), err)
+		return err
+	}
+
+	if err := saveSessionToken(ctx, fmt.Sprintf(consts.ADMIN_SESSION_TOKENS, admin.Id), token, sessionExpire); err != nil {
+		logger.Errorf(ctx, "RenewAdminSession id: %s, error: %v", admin.Id, err)
+		return err
+	}
+
+	if err := s.tokenCache.Set(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), admin, sessionCacheTTL(sessionExpire)); err != nil {
+		logger.Errorf(ctx, "RenewAdminSession key: %s, error: %v", fmt.Sprintf(consts.ADMIN_SESSION, token), err)
+		return err
+	}
+
+	return nil
+}
+
 // 清除用户的全部会话
 func (s *sAuth) RemoveUserSessions(ctx context.Context, userId int, exceptToken ...string) error {
 	return s.removeSessions(ctx, fmt.Sprintf(consts.USER_SESSION_TOKENS, userId), consts.USER_SESSION, exceptToken...)
@@ -1291,6 +1416,11 @@ func (s *sAuth) RemoveUserSessions(ctx context.Context, userId int, exceptToken 
 // 清除代理商的全部会话
 func (s *sAuth) RemoveResellerSessions(ctx context.Context, userId int, exceptToken ...string) error {
 	return s.removeSessions(ctx, fmt.Sprintf(consts.RESELLER_SESSION_TOKENS, userId), consts.RESELLER_SESSION, exceptToken...)
+}
+
+// 清除管理员的全部会话
+func (s *sAuth) RemoveAdminSessions(ctx context.Context, id string, exceptToken ...string) error {
+	return s.removeSessions(ctx, fmt.Sprintf(consts.ADMIN_SESSION_TOKENS, id), consts.ADMIN_SESSION, exceptToken...)
 }
 
 func (s *sAuth) removeSessions(ctx context.Context, tokensKey, sessionKey string, exceptToken ...string) error {
@@ -1340,6 +1470,11 @@ func saveSessionToken(ctx context.Context, tokensKey, token string, expire int64
 		return err
 	}
 
+	// 只延长不缩短, 避免待完成二步认证的短期会话缩短了账号下其它正常会话记录的有效期
+	if ttl, err := redis.TTL(ctx, tokensKey); err == nil && ttl >= expire {
+		return nil
+	}
+
 	if _, err := redis.Expire(ctx, tokensKey, expire); err != nil {
 		return err
 	}
@@ -1358,4 +1493,14 @@ func sessionCacheTTL[T int | int64](seconds T) time.Duration {
 	}
 
 	return ttl
+}
+
+// 待完成二步认证的会话使用较短的过期时间, 完成认证后再恢复为正常的会话过期时间
+func twoFactorSessionExpire(sessionExpire int, isPending bool) int64 {
+
+	if isPending && sessionExpire > consts.TWO_FACTOR_SESSION_EXPIRE {
+		return consts.TWO_FACTOR_SESSION_EXPIRE
+	}
+
+	return int64(sessionExpire)
 }

@@ -79,8 +79,12 @@ func (s *sSysAdmin) ChangePassword(ctx context.Context, params model.UserChangeP
 		return errors.New("管理员不存在")
 	}
 
-	if !crypto.VerifyPassword(admin.Password, params.OldPassword+admin.Salt) {
-		return errors.New("登录密码有误, 请重新输入")
+	adminSession := service.Session().GetAdmin(ctx)
+
+	if adminSession == nil || !logiccommon.IsSkipOldPassword(adminSession.IsCodeLogin, adminSession.NeedChangePassword, adminSession.PasswordExpireAt) {
+		if !crypto.VerifyPassword(admin.Password, params.OldPassword+admin.Salt) {
+			return errors.New("登录密码有误, 请重新输入")
+		}
 	}
 
 	if err = dao.SysAdmin.ChangePassword(ctx, service.Session().GetUid(ctx), params.NewPassword); err != nil {
@@ -88,7 +92,7 @@ func (s *sSysAdmin) ChangePassword(ctx context.Context, params model.UserChangeP
 		return errors.New("修改密码失败")
 	}
 
-	// 清除强制修改密码标记并刷新会话中的密码到期时间
+	// 清除强制修改密码标记
 	if err = dao.SysAdmin.UpdateById(ctx, admin.Id, bson.M{
 		"need_change_password": false,
 	}); err != nil {
@@ -96,12 +100,18 @@ func (s *sSysAdmin) ChangePassword(ctx context.Context, params model.UserChangeP
 		return errors.New("修改密码失败")
 	}
 
-	adminSession := service.Session().GetAdmin(ctx)
-	adminSession.NeedChangePassword = false
-	adminSession.PasswordExpireAt = logiccommon.PasswordExpireAt(gtime.TimestampMilli(), admin.CreatedAt, config.Cfg.AdminLogin.PasswordExpireDays)
+	if adminSession != nil {
 
-	if err = service.Session().UpdateAdminSession(ctx, adminSession); err != nil {
-		logger.Error(ctx, err)
+		adminSession.NeedChangePassword = false
+		adminSession.PasswordExpireAt = logiccommon.PasswordExpireAt(gtime.TimestampMilli(), admin.CreatedAt, config.Cfg.AdminLogin.PasswordExpireDays)
+
+		if err = service.Session().UpdateAdminSession(ctx, adminSession); err != nil {
+			logger.Error(ctx, err)
+		}
+	}
+
+	if rerr := service.Auth().RemoveAdminSessions(ctx, admin.Id, service.Session().GetToken(ctx)); rerr != nil {
+		logger.Error(ctx, rerr)
 	}
 
 	return nil

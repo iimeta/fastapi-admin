@@ -32,6 +32,10 @@ func (c *ControllerV1) Info(ctx context.Context, req *v1.InfoReq) (res *v1.InfoR
 				Role:               consts.RESELLER_CHANNEL,
 				CreatedAt:          reseller.CreatedAt,
 				NeedChangePassword: reseller.NeedChangePassword || logiccommon.IsPasswordExpired(reseller.PasswordExpireAt),
+				SkipOldPassword:    logiccommon.IsSkipOldPassword(reseller.IsCodeLogin, reseller.NeedChangePassword, reseller.PasswordExpireAt),
+				NeedTwoFactor:      reseller.NeedTwoFactor && logiccommon.IsTwoFactorOpen(consts.RESELLER_CHANNEL),
+				NeedBindTwoFactor:  reseller.NeedBindTwoFactor && logiccommon.IsTwoFactorOpen(consts.RESELLER_CHANNEL),
+				TwoFactorForce:     logiccommon.IsTwoFactorForce(consts.RESELLER_CHANNEL),
 			},
 		}
 
@@ -55,6 +59,10 @@ func (c *ControllerV1) Info(ctx context.Context, req *v1.InfoReq) (res *v1.InfoR
 				ExpiresAt:          user.ExpiresAt,
 				Rid:                user.Rid,
 				NeedChangePassword: user.NeedChangePassword || logiccommon.IsPasswordExpired(user.PasswordExpireAt),
+				SkipOldPassword:    logiccommon.IsSkipOldPassword(user.IsCodeLogin, user.NeedChangePassword, user.PasswordExpireAt),
+				NeedTwoFactor:      user.NeedTwoFactor && logiccommon.IsTwoFactorOpen(consts.USER_CHANNEL),
+				NeedBindTwoFactor:  user.NeedBindTwoFactor && logiccommon.IsTwoFactorOpen(consts.USER_CHANNEL),
+				TwoFactorForce:     logiccommon.IsTwoFactorForce(consts.USER_CHANNEL),
 			},
 		}
 
@@ -76,6 +84,10 @@ func (c *ControllerV1) Info(ctx context.Context, req *v1.InfoReq) (res *v1.InfoR
 				Role:               consts.ADMIN_CHANNEL,
 				CreatedAt:          util.FormatDateTime(admin.CreatedAt),
 				NeedChangePassword: admin.NeedChangePassword || logiccommon.IsPasswordExpired(admin.PasswordExpireAt),
+				SkipOldPassword:    logiccommon.IsSkipOldPassword(admin.IsCodeLogin, admin.NeedChangePassword, admin.PasswordExpireAt),
+				NeedTwoFactor:      admin.NeedTwoFactor && logiccommon.IsTwoFactorOpen(consts.ADMIN_CHANNEL),
+				NeedBindTwoFactor:  admin.NeedBindTwoFactor && logiccommon.IsTwoFactorOpen(consts.ADMIN_CHANNEL),
+				TwoFactorForce:     logiccommon.IsTwoFactorForce(consts.ADMIN_CHANNEL),
 			},
 		}
 	}

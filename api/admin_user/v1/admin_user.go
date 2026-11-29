@@ -49,6 +49,17 @@ type ChangeStatusRes struct {
 	g.Meta `mime:"application/json" example:"json"`
 }
 
+// 重置用户二步认证接口请求参数
+type ResetTwoFactorReq struct {
+	g.Meta `path:"/reset/two/factor" method:"post" auth:"true" role:"reseller,admin" tags:"admin_user" summary:"重置用户二步认证接口"`
+	model.UserResetTwoFactorReq
+}
+
+// 重置用户二步认证接口响应参数
+type ResetTwoFactorRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+}
+
 // 删除用户接口请求参数
 type DeleteReq struct {
 	g.Meta `path:"/delete" method:"post" auth:"true" role:"reseller,admin" tags:"admin_user" summary:"删除用户接口"`

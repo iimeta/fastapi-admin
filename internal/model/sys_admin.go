@@ -61,6 +61,9 @@ type SysAdmin struct {
 	LoginTime          int64  `json:"login_time,omitempty"`           // 登录时间
 	NeedChangePassword bool   `json:"need_change_password,omitempty"` // 是否需要修改密码
 	PasswordExpireAt   int64  `json:"password_expire_at,omitempty"`   // 密码到期时间, 0表示不限制
+	NeedTwoFactor      bool   `json:"need_two_factor,omitempty"`      // 是否需要验证二步认证
+	NeedBindTwoFactor  bool   `json:"need_bind_two_factor,omitempty"` // 是否需要绑定二步认证
+	IsCodeLogin        bool   `json:"is_code_login,omitempty"`        // 是否通过邮箱验证码登录
 	Remark             string `json:"remark,omitempty"`               // 备注
 	Status             int    `json:"status,omitempty"`               // 状态[1:正常, 2:禁用, -1:删除]
 	Creator            string `json:"creator,omitempty"`              // 创建人

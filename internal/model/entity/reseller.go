@@ -53,6 +53,8 @@ type ResellerAccount struct {
 	LoginDomain        string `bson:"login_domain,omitempty"`         // 登录域名
 	NeedChangePassword bool   `bson:"need_change_password,omitempty"` // 是否需要修改密码
 	PasswordUpdatedAt  int64  `bson:"password_updated_at,omitempty"`  // 密码最后修改时间
+	TwoFactorSecret    string `bson:"two_factor_secret,omitempty"`    // 二步认证密钥
+	TwoFactorBindAt    int64  `bson:"two_factor_bind_at,omitempty"`   // 二步认证绑定时间
 	Remark             string `bson:"remark,omitempty"`               // 备注
 	Status             int    `bson:"status,omitempty"`               // 状态[1:正常, 2:禁用, -1:删除]
 	Creator            string `bson:"creator,omitempty"`              // 创建人

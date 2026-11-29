@@ -6,12 +6,15 @@ const (
 	LOCK_LOGIN                = "lock:login:account:%s"
 	LOCK_CHANGE_PASSWORD      = "lock:change_password:user:%d"
 	LOCK_CODE                 = "lock:code:%s"
+	LOCK_TWO_FACTOR           = "lock:two_factor:%s"
 	METHOD_ACCOUNT            = "account"
 	METHOD_CODE               = "code"
 	SERVERS_KEY               = "CORE:SERVERS"
 	HEALTH_CHECK_HEADER       = "X-Health-Check"
 	MODEL_AGENT_HEADER        = "X-Model-Agent"
 	CODE_NEED_CHANGE_PASSWORD = 460 // 首次登录或密码过期需先修改密码
+	CODE_NEED_TWO_FACTOR      = 461 // 已绑定二步认证需先验证动态码
+	CODE_NEED_BIND_TWO_FACTOR = 462 // 已开启二步认证需先绑定
 )
 
 const (
@@ -29,6 +32,13 @@ const (
 
 	RESELLER_SESSION_TOKENS = "session:tokens:reseller:%d"
 	USER_SESSION_TOKENS     = "session:tokens:user:%d"
+	ADMIN_SESSION_TOKENS    = "session:tokens:admin:%s"
+
+	TWO_FACTOR_SECRET = "two_factor:secret:%s"
+	TWO_FACTOR_USED   = "two_factor:used:%s:%d:%s"
+
+	TWO_FACTOR_SESSION_EXPIRE = 600 // 待完成二步认证的会话过期时间, 单位: 秒
+	TWO_FACTOR_SECRET_EXPIRE  = 600 // 待绑定二步认证密钥过期时间, 单位: 秒
 )
 
 const (

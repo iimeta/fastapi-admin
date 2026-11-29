@@ -75,6 +75,7 @@ type UserLoginRegister struct {
 	SessionExpire            int  `bson:"session_expire"              json:"session_expire"`              // 会话过期, 单位: 秒
 	FirstLoginChangePassword bool `bson:"first_login_change_password" json:"first_login_change_password"` // 首次登录强制修改密码
 	PasswordExpireDays       int  `bson:"password_expire_days"        json:"password_expire_days"`        // 密码有效期, 单位: 天, 0表示不限制
+	TwoFactor                bool `bson:"two_factor"                  json:"two_factor"`                  // 二步认证
 }
 
 type UserShieldError struct {
@@ -91,6 +92,7 @@ type ResellerLoginRegister struct {
 	SessionExpire            int  `bson:"session_expire"              json:"session_expire"`              // 会话过期, 单位: 秒
 	FirstLoginChangePassword bool `bson:"first_login_change_password" json:"first_login_change_password"` // 首次登录强制修改密码
 	PasswordExpireDays       int  `bson:"password_expire_days"        json:"password_expire_days"`        // 密码有效期, 单位: 天, 0表示不限制
+	TwoFactor                bool `bson:"two_factor"                  json:"two_factor"`                  // 二步认证
 }
 
 type ResellerShieldError struct {
@@ -106,6 +108,18 @@ type AdminLogin struct {
 	Path                     string `bson:"path"                        json:"path"`                        // 登录路径
 	FirstLoginChangePassword bool   `bson:"first_login_change_password" json:"first_login_change_password"` // 首次登录强制修改密码
 	PasswordExpireDays       int    `bson:"password_expire_days"        json:"password_expire_days"`        // 密码有效期, 单位: 天, 0表示不限制
+	TwoFactor                bool   `bson:"two_factor"                  json:"two_factor"`                  // 二步认证
+}
+
+type IpBlacklist struct {
+	Ips []string `bson:"ips" json:"ips"` // IP黑名单
+}
+
+type TwoFactor struct {
+	Open        bool `bson:"open"         json:"open"`         // 开关
+	Force       bool `bson:"force"        json:"force"`        // 强制绑定
+	MaxFailures int  `bson:"max_failures" json:"max_failures"` // 最大失败次数
+	LockMinutes int  `bson:"lock_minutes" json:"lock_minutes"` // 锁定时长, 单位: 分钟
 }
 
 type AutoDisabledError struct {

@@ -164,3 +164,27 @@ func (d *ResellerDao) ChangePasswordByUserId(ctx context.Context, userId int, pa
 
 	return nil
 }
+
+func (d *ResellerDao) ChangeTwoFactorByUserId(ctx context.Context, userId int, secret string) error {
+
+	update := bson.M{
+		"two_factor_secret":  secret,
+		"two_factor_bind_at": gtime.TimestampMilli(),
+	}
+
+	if secret == "" {
+		update = bson.M{
+			"$unset": bson.M{
+				"two_factor_secret":  1,
+				"two_factor_bind_at": 1,
+			},
+		}
+	}
+
+	if err := ResellerAccount.UpdateMany(ctx, bson.M{"user_id": userId}, update); err != nil {
+		logger.Error(ctx, err)
+		return err
+	}
+
+	return nil
+}

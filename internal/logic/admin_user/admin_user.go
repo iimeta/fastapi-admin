@@ -475,6 +475,28 @@ func (s *sAdminUser) ChangeStatus(ctx context.Context, params model.UserChangeSt
 	return nil
 }
 
+// 重置用户二步认证
+func (s *sAdminUser) ResetTwoFactor(ctx context.Context, params model.UserResetTwoFactorReq) error {
+
+	// 用户表带数据权限过滤, 代理商只能重置名下用户
+	user, err := dao.User.FindById(ctx, params.Id)
+	if err != nil {
+		logger.Error(ctx, err)
+		return errors.New("用户不存在")
+	}
+
+	if err = dao.User.ChangeTwoFactorByUserId(ctx, user.UserId, ""); err != nil {
+		logger.Error(ctx, err)
+		return err
+	}
+
+	if _, err = redis.Del(ctx, fmt.Sprintf(consts.LOCK_TWO_FACTOR, fmt.Sprintf("%s:%d", consts.SESSION_USER, user.UserId))); err != nil {
+		logger.Error(ctx, err)
+	}
+
+	return nil
+}
+
 // 删除用户
 func (s *sAdminUser) Delete(ctx context.Context, params model.UserDeleteReq) error {
 
@@ -692,6 +714,8 @@ func (s *sAdminUser) Detail(ctx context.Context, id string) (*model.User, error)
 		LoginIP:                 account.LoginIP,
 		LoginTime:               util.FormatDateTime(account.LoginTime),
 		LoginDomain:             account.LoginDomain,
+		IsBindTwoFactor:         account.TwoFactorSecret != "",
+		TwoFactorBindAt:         util.FormatDateTime(account.TwoFactorBindAt),
 		CreatedAt:               util.FormatDateTime(user.CreatedAt),
 		ExpiresAt:               util.FormatDateTime(user.ExpiresAt),
 		UpdatedAt:               util.FormatDateTime(user.UpdatedAt),
@@ -794,7 +818,7 @@ func (s *sAdminUser) Page(ctx context.Context, params model.UserPageReq) (*model
 	accountMap := make(map[int]*entity.Account)
 	if len(results) > 0 {
 
-		accounts, err := dao.Account.Find(ctx, bson.M{}, &dao.FindOptions{IncludeFields: []string{"user_id", "account"}})
+		accounts, err := dao.Account.Find(ctx, bson.M{}, &dao.FindOptions{IncludeFields: []string{"user_id", "account", "two_factor_secret"}})
 		if err != nil {
 			logger.Error(ctx, err)
 			return nil, err
@@ -809,22 +833,23 @@ func (s *sAdminUser) Page(ctx context.Context, params model.UserPageReq) (*model
 	for _, result := range results {
 
 		items = append(items, &model.User{
-			Id:             result.Id,
-			UserId:         result.UserId,
-			Name:           result.Name,
-			Email:          result.Email,
-			Phone:          result.Phone,
-			Quota:          common.ConvQuotaUnitReverse(result.Quota),
-			UsedQuota:      common.ConvQuotaUnitReverse(result.UsedQuota),
-			QuotaExpiresAt: util.FormatDateTime(result.QuotaExpiresAt),
-			ExpiresAt:      util.FormatDateTime(result.ExpiresAt),
-			Groups:         result.Groups,
-			Account:        accountMap[result.UserId].Account,
-			Remark:         result.Remark,
-			Status:         result.Status,
-			Rid:            result.Rid,
-			CreatedAt:      util.FormatDateTimeMonth(result.CreatedAt),
-			UpdatedAt:      util.FormatDateTimeMonth(result.UpdatedAt),
+			Id:              result.Id,
+			UserId:          result.UserId,
+			Name:            result.Name,
+			Email:           result.Email,
+			Phone:           result.Phone,
+			Quota:           common.ConvQuotaUnitReverse(result.Quota),
+			UsedQuota:       common.ConvQuotaUnitReverse(result.UsedQuota),
+			QuotaExpiresAt:  util.FormatDateTime(result.QuotaExpiresAt),
+			ExpiresAt:       util.FormatDateTime(result.ExpiresAt),
+			Groups:          result.Groups,
+			Account:         accountMap[result.UserId].Account,
+			IsBindTwoFactor: accountMap[result.UserId].TwoFactorSecret != "",
+			Remark:          result.Remark,
+			Status:          result.Status,
+			Rid:             result.Rid,
+			CreatedAt:       util.FormatDateTimeMonth(result.CreatedAt),
+			UpdatedAt:       util.FormatDateTimeMonth(result.UpdatedAt),
 		})
 	}
 

@@ -83,3 +83,68 @@ type UpdatePrivacyRes struct {
 	g.Meta `mime:"application/json" example:"json"`
 	*model.UserPrivacyRes
 }
+
+// 二步认证信息接口请求参数
+type TwoFactorInfoReq struct {
+	g.Meta `path:"/two/factor/info" method:"get" auth:"true" role:"user,reseller,admin" tags:"user" summary:"二步认证信息接口"`
+}
+
+// 二步认证信息接口响应参数
+type TwoFactorInfoRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+	*model.TwoFactorInfoRes
+}
+
+// 二步认证生成密钥接口请求参数
+type TwoFactorSecretReq struct {
+	g.Meta `path:"/two/factor/secret" method:"post" auth:"true" role:"user,reseller,admin" tags:"user" summary:"二步认证生成密钥接口"`
+}
+
+// 二步认证生成密钥接口响应参数
+type TwoFactorSecretRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+	*model.TwoFactorSecretRes
+}
+
+// 二步认证绑定接口请求参数
+type TwoFactorBindReq struct {
+	g.Meta `path:"/two/factor/bind" method:"post" auth:"true" role:"user,reseller,admin" tags:"user" summary:"二步认证绑定接口"`
+	model.TwoFactorBindReq
+}
+
+// 二步认证绑定接口响应参数
+type TwoFactorBindRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+}
+
+// 二步认证验证接口请求参数
+type TwoFactorVerifyReq struct {
+	g.Meta `path:"/two/factor/verify" method:"post" auth:"true" role:"user,reseller,admin" tags:"user" summary:"二步认证验证接口"`
+	model.TwoFactorVerifyReq
+}
+
+// 二步认证验证接口响应参数
+type TwoFactorVerifyRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+}
+
+// 二步认证跳过绑定接口请求参数
+type TwoFactorSkipReq struct {
+	g.Meta `path:"/two/factor/skip" method:"post" auth:"true" role:"user,reseller,admin" tags:"user" summary:"二步认证跳过绑定接口"`
+}
+
+// 二步认证跳过绑定接口响应参数
+type TwoFactorSkipRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+}
+
+// 二步认证解绑接口请求参数
+type TwoFactorUnbindReq struct {
+	g.Meta `path:"/two/factor/unbind" method:"post" auth:"true" role:"user,reseller,admin" tags:"user" summary:"二步认证解绑接口"`
+	model.TwoFactorUnbindReq
+}
+
+// 二步认证解绑接口响应参数
+type TwoFactorUnbindRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+}
