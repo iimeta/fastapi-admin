@@ -87,12 +87,6 @@ func init() {
 	}
 
 	if _, err = client.Database(DefaultDatabase).Collection("log_text").Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys: bson.M{"trace_id": 1},
-	}); err != nil {
-		panic(err)
-	}
-
-	if _, err = client.Database(DefaultDatabase).Collection("log_text").Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{bson.E{Key: "req_time", Value: -1}, bson.E{Key: "model_id", Value: 1}, bson.E{Key: "user_id", Value: 1}, bson.E{Key: "status", Value: 1}, bson.E{Key: "created_at", Value: -1}},
 	}); err != nil {
 		panic(err)
@@ -117,12 +111,6 @@ func init() {
 	}
 
 	if _, err = client.Database(DefaultDatabase).Collection("log_image").Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys: bson.M{"trace_id": 1},
-	}); err != nil {
-		panic(err)
-	}
-
-	if _, err = client.Database(DefaultDatabase).Collection("log_image").Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{bson.E{Key: "req_time", Value: -1}, bson.E{Key: "model_id", Value: 1}, bson.E{Key: "user_id", Value: 1}, bson.E{Key: "status", Value: 1}, bson.E{Key: "created_at", Value: -1}},
 	}); err != nil {
 		panic(err)
@@ -138,6 +126,17 @@ func init() {
 		Keys: bson.D{bson.E{Key: "updated_at", Value: 1}, bson.E{Key: "is_smart_match", Value: -1}, bson.E{Key: "is_retry", Value: -1}},
 	}); err != nil {
 		panic(err)
+	}
+
+	// 日志搜索ID索引: 日志ID、消息ID、上游请求ID值
+	for _, collection := range []string{"log_text", "log_image", "log_audio", "log_video", "log_file", "log_batch", "log_general"} {
+		if _, err = client.Database(DefaultDatabase).Collection(collection).Indexes().CreateMany(ctx, []mongo.IndexModel{
+			{Keys: bson.M{"trace_id": 1}},
+			{Keys: bson.M{"msg_id": 1}, Options: options.Index().SetSparse(true)},
+			{Keys: bson.M{"request_id_values": 1}, Options: options.Index().SetSparse(true)},
+		}); err != nil {
+			panic(err)
+		}
 	}
 
 	if _, err = client.Database(DefaultDatabase).Collection("statistics_cursor").Indexes().CreateOne(ctx, mongo.IndexModel{

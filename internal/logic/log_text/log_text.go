@@ -8,13 +8,13 @@ import (
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/grpool"
 	"github.com/gogf/gf/v2/os/gtime"
-	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
 	"github.com/iimeta/fastapi-admin/v2/internal/consts"
 	"github.com/iimeta/fastapi-admin/v2/internal/dao"
 	"github.com/iimeta/fastapi-admin/v2/internal/errors"
 	"github.com/iimeta/fastapi-admin/v2/internal/logic/common"
 	"github.com/iimeta/fastapi-admin/v2/internal/model"
+	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
 	"github.com/iimeta/fastapi-admin/v2/internal/service"
 	"github.com/iimeta/fastapi-admin/v2/utility/db"
 	"github.com/iimeta/fastapi-admin/v2/utility/logger"
@@ -149,10 +149,6 @@ func (s *sLogText) Page(ctx context.Context, params model.LogTextPageReq) (*mode
 		}
 	}
 
-	if params.TraceId != "" {
-		filter["trace_id"] = gstr.Trim(params.TraceId)
-	}
-
 	if len(params.Models) > 0 {
 		filter["model_id"] = bson.M{
 			"$in": params.Models,
@@ -213,13 +209,20 @@ func (s *sLogText) Page(ctx context.Context, params model.LogTextPageReq) (*mode
 		}
 	}
 
+	// 按ID搜索时走各ID字段自身的索引, 不能强制指定 req_time 开头的索引
+	if params.TraceId != "" {
+		index = ""
+	}
+
 	findOptions := &dao.FindOptions{
 		SortFields:    []string{"-req_time", "status", "-created_at"},
 		Index:         index,
 		IncludeFields: []string{"_id", "user_id", "app_id", "action", "creator", "model", "model_type", "stream", "reasoning", "spend", "conn_time", "duration", "total_time", "req_time", "status", "internal_time", "receive_time", "is_smart_match", "provider_name", "provider_code", "err_msg"},
 	}
 
-	results, err := dao.LogText.FindByPage(ctx, paging, filter, findOptions)
+	results, err := common.FindLogByPageWithSearchId(params.TraceId, filter, paging, func() ([]*entity.LogText, error) {
+		return dao.LogText.FindByPage(ctx, paging, filter, findOptions)
+	})
 	if err != nil {
 		logger.Error(ctx, err)
 		return nil, err

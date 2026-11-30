@@ -10,6 +10,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/internal/config"
 	"github.com/iimeta/fastapi-admin/v2/internal/dao"
 	"github.com/iimeta/fastapi-admin/v2/internal/service"
+	"github.com/iimeta/fastapi-admin/v2/utility/db"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -280,4 +281,36 @@ func mapErrMsg(m map[string]any) string {
 	}
 
 	return ""
+}
+
+// 日志搜索ID匹配字段, 按优先级排列: 日志ID > 消息ID > 上游请求ID
+var logSearchIdFields = []string{"trace_id", "msg_id", "request_id_values"}
+
+// 按搜索ID分页查询日志: 依次用 trace_id、msg_id、request_id_values 精确匹配, 命中即返回.
+// 每个字段都有单独索引, 绝大多数情况第一次(trace_id)就能命中, 只有查不到时才继续往下查.
+// searchId 为空时直接按原条件查询.
+func FindLogByPageWithSearchId[T any](searchId string, filter bson.M, paging *db.Paging, find func() ([]*T, error)) ([]*T, error) {
+
+	searchId = gstr.Trim(searchId)
+	if searchId == "" {
+		return find()
+	}
+
+	var (
+		results []*T
+		err     error
+	)
+
+	for _, field := range logSearchIdFields {
+
+		filter[field] = searchId
+
+		if results, err = find(); err != nil || paging.Total > 0 {
+			return results, err
+		}
+
+		delete(filter, field)
+	}
+
+	return results, nil
 }

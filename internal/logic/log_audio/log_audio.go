@@ -7,13 +7,13 @@ import (
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/grpool"
 	"github.com/gogf/gf/v2/os/gtime"
-	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
 	"github.com/iimeta/fastapi-admin/v2/internal/consts"
 	"github.com/iimeta/fastapi-admin/v2/internal/dao"
 	"github.com/iimeta/fastapi-admin/v2/internal/errors"
 	"github.com/iimeta/fastapi-admin/v2/internal/logic/common"
 	"github.com/iimeta/fastapi-admin/v2/internal/model"
+	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
 	"github.com/iimeta/fastapi-admin/v2/internal/service"
 	"github.com/iimeta/fastapi-admin/v2/utility/db"
 	"github.com/iimeta/fastapi-admin/v2/utility/logger"
@@ -132,10 +132,6 @@ func (s *sLogAudio) Page(ctx context.Context, params model.LogAudioPageReq) (*mo
 
 	filter := bson.M{}
 
-	if params.TraceId != "" {
-		filter["trace_id"] = gstr.Trim(params.TraceId)
-	}
-
 	if service.Session().IsResellerRole(ctx) {
 		filter["rid"] = service.Session().GetRid(ctx)
 		filter["is_retry"] = bson.M{"$exists": false}
@@ -195,7 +191,9 @@ func (s *sLogAudio) Page(ctx context.Context, params model.LogAudioPageReq) (*mo
 		}
 	}
 
-	results, err := dao.LogAudio.FindByPage(ctx, paging, filter, &dao.FindOptions{SortFields: []string{"-req_time", "status", "-created_at"}})
+	results, err := common.FindLogByPageWithSearchId(params.TraceId, filter, paging, func() ([]*entity.LogAudio, error) {
+		return dao.LogAudio.FindByPage(ctx, paging, filter, &dao.FindOptions{SortFields: []string{"-req_time", "status", "-created_at"}})
+	})
 	if err != nil {
 		logger.Error(ctx, err)
 		return nil, err
