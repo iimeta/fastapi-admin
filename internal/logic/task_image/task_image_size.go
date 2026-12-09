@@ -14,11 +14,11 @@ import (
 	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
 	"github.com/iimeta/fastapi-admin/v2/internal/config"
-	"github.com/iimeta/fastapi-admin/v2/internal/consts"
 	"github.com/iimeta/fastapi-admin/v2/internal/dao"
 	"github.com/iimeta/fastapi-admin/v2/internal/errors"
 	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
 	"github.com/iimeta/fastapi-admin/v2/utility/logger"
+	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
@@ -122,7 +122,7 @@ func expectedGoogleImageSize(imageSize, aspectRatio string) (width, height int, 
 		return 0, 0, false
 	}
 
-	size := consts.RESOLUTION_ASPECT_RATIO[imageSize+aspectRatio]
+	size := sconsts.IMAGE_RESOLUTION_RATIO[imageSize+aspectRatio]
 	width, height = parseSizeWH(size)
 	if width > 0 && height > 0 {
 		return width, height, true
