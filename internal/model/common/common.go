@@ -159,3 +159,10 @@ type PrivacyLogFieldOption struct {
 	Enabled     bool     `bson:"enabled"     json:"enabled"`               // 是否启用
 	Sort        int      `bson:"sort"        json:"sort,omitempty"`        // 排序
 }
+
+// 绑定分组信息
+type BindGroup struct {
+	Id        string      `json:"id,omitempty"`         // 分组ID
+	Name      string      `json:"name,omitempty"`       // 分组名称
+	TimeRules []*TimeRule `json:"time_rules,omitempty"` // 分组时段规则
+}

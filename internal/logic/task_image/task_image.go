@@ -458,7 +458,7 @@ func (s *sTaskImage) Task(ctx context.Context) {
 	for _, taskImage := range queuedTasks {
 		if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-			ctx, err = gtrace.WithTraceID(ctx, taskImage.TraceId)
+			ctx, _ = gtrace.WithTraceID(ctx, taskImage.TraceId)
 
 			s.processImageTask(ctx, taskImage)
 
@@ -743,9 +743,11 @@ func (s *sTaskImage) processImageTask(ctx context.Context, taskImage *entity.Tas
 
 		// 命中自动禁用错误: 异步禁用本次使用的密钥, 与fastapi运行时行为保持一致
 		if isDisabled {
+			// 闭包异步执行, 先取出本次失败的密钥和错误信息: 重试循环下一轮会切换 logImage.Key 并覆盖 err
+			disabledKey, disabledErrMsg := logImage.Key, err.Error()
 			if e := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-				service.Key().AutoDisabled(ctx, logImage.Key, err.Error())
+				service.Key().AutoDisabled(ctx, disabledKey, disabledErrMsg)
 
 			}, nil); e != nil {
 				logger.Error(ctx, e)

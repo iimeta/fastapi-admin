@@ -43,6 +43,10 @@ type (
 		GetModelsByGroups(ctx context.Context, groups ...string) ([]string, error)
 		// 根据模型Ids获取分组Ids
 		GetGroupsByModels(ctx context.Context, models ...string) ([]string, error)
+		// 绑定分组兼容处理: groups 不为空以 groups 为准, 否则兼容旧的单个 group; 去重并保持顺序
+		BindGroups(group string, groups []string) []string
+		// 从绑定分组中移除指定分组, 保持顺序
+		RemoveBindGroup(groups []string, id string) []string
 	}
 )
 

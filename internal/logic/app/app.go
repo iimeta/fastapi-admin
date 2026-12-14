@@ -15,6 +15,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/internal/errors"
 	"github.com/iimeta/fastapi-admin/v2/internal/logic/common"
 	"github.com/iimeta/fastapi-admin/v2/internal/model"
+	mcommon "github.com/iimeta/fastapi-admin/v2/internal/model/common"
 	"github.com/iimeta/fastapi-admin/v2/internal/model/do"
 	"github.com/iimeta/fastapi-admin/v2/internal/service"
 	"github.com/iimeta/fastapi-admin/v2/utility/db"
@@ -78,7 +79,7 @@ func (s *sApp) Create(ctx context.Context, params model.AppCreateReq) (string, e
 		ResetMode:         params.ResetMode,
 		NextResetAt:       common.GetNextResetAt(params.IsLimitQuota && params.IsCycleResetQuota, params.CyclePeriod, params.PeriodUnit, params.ResetMode),
 		IsBindGroup:       params.IsBindGroup,
-		Group:             params.Group,
+		Groups:            service.Group().BindGroups(params.Group, params.Groups),
 		IpWhitelist:       ipWhitelist,
 		IpBlacklist:       ipBlacklist,
 		Remark:            params.Remark,
@@ -159,7 +160,7 @@ func (s *sApp) Update(ctx context.Context, params model.AppUpdateReq) error {
 		ResetMode:         params.ResetMode,
 		NextResetAt:       nextResetAt,
 		IsBindGroup:       params.IsBindGroup,
-		Group:             params.Group,
+		Groups:            service.Group().BindGroups(params.Group, params.Groups),
 		IpWhitelist:       ipWhitelist,
 		IpBlacklist:       ipBlacklist,
 		Remark:            params.Remark,
@@ -391,6 +392,7 @@ func (s *sApp) Detail(ctx context.Context, id string) (*model.App, error) {
 		NextResetAt:       util.FormatDateTime(app.NextResetAt),
 		IsBindGroup:       app.IsBindGroup,
 		Group:             app.Group,
+		Groups:            service.Group().BindGroups(app.Group, app.Groups),
 		IpWhitelist:       app.IpWhitelist,
 		IpBlacklist:       app.IpBlacklist,
 		Remark:            app.Remark,
@@ -405,12 +407,14 @@ func (s *sApp) Detail(ctx context.Context, id string) (*model.App, error) {
 		return nil, err
 	}
 
-	if app.IsBindGroup && app.Group != "" {
-		if group, err := dao.Group.FindById(ctx, app.Group); err != nil {
-			logger.Error(ctx, err)
-		} else {
-			detail.GroupName = group.Name
-			detail.GroupTimeRules = common.ConvTimeRulesToPercent(group.TimeRules)
+	if app.IsBindGroup {
+		for _, id := range detail.Groups {
+			group, err := dao.Group.FindById(ctx, id)
+			if err != nil {
+				logger.Error(ctx, err)
+				continue
+			}
+			detail.GroupInfos = append(detail.GroupInfos, &mcommon.BindGroup{Id: group.Id, Name: group.Name, TimeRules: common.ConvTimeRulesToPercent(group.TimeRules)})
 		}
 	}
 
@@ -498,6 +502,7 @@ func (s *sApp) Page(ctx context.Context, params model.AppPageReq) (*model.AppPag
 			QuotaExpiresAt: util.FormatDateTime(result.QuotaExpiresAt),
 			IsBindGroup:    result.IsBindGroup,
 			Group:          result.Group,
+			Groups:         service.Group().BindGroups(result.Group, result.Groups),
 			Status:         result.Status,
 			UserId:         result.UserId,
 			CreatedAt:      util.FormatDateTimeMonth(result.CreatedAt),
@@ -614,7 +619,8 @@ func (s *sApp) Group(ctx context.Context, params model.AppGroupReq) error {
 
 	newData, err := dao.App.FindOneAndUpdate(ctx, bson.M{"app_id": params.AppId}, bson.M{
 		"is_bind_group": params.IsBindGroup,
-		"group":         params.Group,
+		"group":         "",
+		"groups":        service.Group().BindGroups(params.Group, params.Groups),
 	})
 	if err != nil {
 		logger.Error(ctx, err)

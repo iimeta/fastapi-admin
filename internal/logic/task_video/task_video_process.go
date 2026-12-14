@@ -548,8 +548,10 @@ func (s *sTaskVideo) retryOrFail(ctx context.Context, taskVideo *entity.TaskVide
 		isRetry, isDisabled := common.IsNeedRetry(err)
 
 		if isDisabled && logVideo != nil && logVideo.Key != "" {
+			// 闭包异步执行, 先取出本次失败的密钥: 重试换代理时会覆盖 logVideo.Key
+			disabledKey := logVideo.Key
 			if e := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-				service.Key().AutoDisabled(ctx, logVideo.Key, err.Error())
+				service.Key().AutoDisabled(ctx, disabledKey, message)
 			}, nil); e != nil {
 				logger.Error(ctx, e)
 			}

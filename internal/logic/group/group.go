@@ -719,7 +719,7 @@ func (s *sGroup) Delete(ctx context.Context, id string) error {
 		}
 	}
 
-	apps, err := dao.App.Find(ctx, bson.M{"group": id})
+	apps, err := dao.App.Find(ctx, bson.M{"$or": []bson.M{{"group": id}, {"groups": id}}})
 	if err != nil {
 		logger.Error(ctx, err)
 		return err
@@ -730,7 +730,7 @@ func (s *sGroup) Delete(ctx context.Context, id string) error {
 		appGroupReq := model.AppGroupReq{
 			AppId:       app.AppId,
 			IsBindGroup: app.IsBindGroup,
-			Group:       "",
+			Groups:      s.RemoveBindGroup(s.BindGroups(app.Group, app.Groups), id),
 		}
 
 		if err = service.App().Group(ctx, appGroupReq); err != nil {
@@ -739,7 +739,7 @@ func (s *sGroup) Delete(ctx context.Context, id string) error {
 		}
 	}
 
-	appKeys, err := dao.AppKey.Find(ctx, bson.M{"group": id})
+	appKeys, err := dao.AppKey.Find(ctx, bson.M{"$or": []bson.M{{"group": id}, {"groups": id}}})
 	if err != nil {
 		logger.Error(ctx, err)
 		return err
@@ -750,7 +750,7 @@ func (s *sGroup) Delete(ctx context.Context, id string) error {
 		keyGroupReq := model.AppKeyGroupReq{
 			Id:          key.Id,
 			IsBindGroup: key.IsBindGroup,
-			Group:       "",
+			Groups:      s.RemoveBindGroup(s.BindGroups(key.Group, key.Groups), id),
 		}
 
 		if err = service.AppKey().Group(ctx, keyGroupReq); err != nil {
@@ -1326,4 +1326,43 @@ func (s *sGroup) GetGroupsByModels(ctx context.Context, models ...string) ([]str
 	}
 
 	return groups, nil
+}
+
+// 绑定分组兼容处理: groups 不为空以 groups 为准, 否则兼容旧的单个 group; 去重并保持顺序
+func (s *sGroup) BindGroups(group string, groups []string) []string {
+
+	src := groups
+	if len(src) == 0 && group != "" {
+		src = []string{group}
+	}
+
+	result := make([]string, 0, len(src))
+	seen := make(map[string]struct{}, len(src))
+
+	for _, id := range src {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		result = append(result, id)
+	}
+
+	return result
+}
+
+// 从绑定分组中移除指定分组, 保持顺序
+func (s *sGroup) RemoveBindGroup(groups []string, id string) []string {
+
+	result := make([]string, 0, len(groups))
+
+	for _, g := range groups {
+		if g != id {
+			result = append(result, g)
+		}
+	}
+
+	return result
 }

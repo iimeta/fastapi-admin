@@ -19,6 +19,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/internal/errors"
 	"github.com/iimeta/fastapi-admin/v2/internal/logic/common"
 	"github.com/iimeta/fastapi-admin/v2/internal/model"
+	mcommon "github.com/iimeta/fastapi-admin/v2/internal/model/common"
 	"github.com/iimeta/fastapi-admin/v2/internal/model/do"
 	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
 	"github.com/iimeta/fastapi-admin/v2/internal/service"
@@ -108,7 +109,7 @@ func (s *sAppKey) Config(ctx context.Context, params model.AppKeyConfigReq) (k s
 			ResetMode:           params.ResetMode,
 			NextResetAt:         common.GetNextResetAt(params.IsLimitQuota && params.IsCycleResetQuota, params.CyclePeriod, params.PeriodUnit, params.ResetMode),
 			IsBindGroup:         params.IsBindGroup,
-			Group:               params.Group,
+			Groups:              service.Group().BindGroups(params.Group, params.Groups),
 			IpWhitelist:         ipWhitelist,
 			IpBlacklist:         ipBlacklist,
 			Remark:              params.Remark,
@@ -215,6 +216,7 @@ func (s *sAppKey) Config(ctx context.Context, params model.AppKeyConfigReq) (k s
 			NextResetAt:         key.NextResetAt,
 			IsBindGroup:         key.IsBindGroup,
 			Group:               key.Group,
+			Groups:              service.Group().BindGroups(key.Group, key.Groups),
 			IpWhitelist:         key.IpWhitelist,
 			IpBlacklist:         key.IpBlacklist,
 			Remark:              key.Remark,
@@ -385,6 +387,7 @@ func (s *sAppKey) Detail(ctx context.Context, id string) (*model.AppKey, error) 
 		NextResetAt:         util.FormatDateTime(appKey.NextResetAt),
 		IsBindGroup:         appKey.IsBindGroup,
 		Group:               appKey.Group,
+		Groups:              service.Group().BindGroups(appKey.Group, appKey.Groups),
 		IpWhitelist:         appKey.IpWhitelist,
 		IpBlacklist:         appKey.IpBlacklist,
 		Remark:              appKey.Remark,
@@ -400,12 +403,14 @@ func (s *sAppKey) Detail(ctx context.Context, id string) (*model.AppKey, error) 
 		return nil, err
 	}
 
-	if appKey.IsBindGroup && appKey.Group != "" {
-		if group, err := dao.Group.FindById(ctx, appKey.Group); err != nil {
-			logger.Error(ctx, err)
-		} else {
-			detail.GroupName = group.Name
-			detail.GroupTimeRules = common.ConvTimeRulesToPercent(group.TimeRules)
+	if appKey.IsBindGroup {
+		for _, id := range detail.Groups {
+			group, err := dao.Group.FindById(ctx, id)
+			if err != nil {
+				logger.Error(ctx, err)
+				continue
+			}
+			detail.GroupInfos = append(detail.GroupInfos, &mcommon.BindGroup{Id: group.Id, Name: group.Name, TimeRules: common.ConvTimeRulesToPercent(group.TimeRules)})
 		}
 	}
 
@@ -521,6 +526,7 @@ func (s *sAppKey) Page(ctx context.Context, params model.AppKeyPageReq) (*model.
 			NextResetAt:         util.FormatDateTime(result.NextResetAt),
 			IsBindGroup:         result.IsBindGroup,
 			Group:               result.Group,
+			Groups:              service.Group().BindGroups(result.Group, result.Groups),
 			IpWhitelist:         result.IpWhitelist,
 			IpBlacklist:         result.IpBlacklist,
 			Remark:              result.Remark,
@@ -529,10 +535,11 @@ func (s *sAppKey) Page(ctx context.Context, params model.AppKeyPageReq) (*model.
 			UpdatedAt:           util.FormatDateTimeMonth(result.UpdatedAt),
 		}
 
-		if result.IsBindGroup && result.Group != "" {
-			if group, ok := groupMap[result.Group]; ok {
-				appKey.GroupName = group.Name
-				appKey.GroupTimeRules = group.TimeRules
+		if result.IsBindGroup {
+			for _, id := range appKey.Groups {
+				if group, ok := groupMap[id]; ok {
+					appKey.GroupInfos = append(appKey.GroupInfos, &mcommon.BindGroup{Id: group.Id, Name: group.Name, TimeRules: group.TimeRules})
+				}
 			}
 		}
 
@@ -605,7 +612,8 @@ func (s *sAppKey) Group(ctx context.Context, params model.AppKeyGroupReq) error 
 
 	newData, err := dao.AppKey.FindOneAndUpdateById(ctx, params.Id, bson.M{
 		"is_bind_group": params.IsBindGroup,
-		"group":         params.Group,
+		"group":         "",
+		"groups":        service.Group().BindGroups(params.Group, params.Groups),
 	})
 	if err != nil {
 		logger.Error(ctx, err)
@@ -693,7 +701,7 @@ func (s *sAppKey) BatchOperate(ctx context.Context, params model.AppKeyBatchOper
 				ResetMode:           params.ResetMode,
 				NextResetAt:         common.GetNextResetAt(params.IsLimitQuota && params.IsCycleResetQuota, params.CyclePeriod, params.PeriodUnit, params.ResetMode),
 				IsBindGroup:         params.IsBindGroup,
-				Group:               params.Group,
+				Groups:              service.Group().BindGroups(params.Group, params.Groups),
 				IpWhitelist:         ipWhitelist,
 				IpBlacklist:         ipBlacklist,
 				Remark:              params.Remark,
@@ -731,6 +739,7 @@ func (s *sAppKey) BatchOperate(ctx context.Context, params model.AppKeyBatchOper
 					NextResetAt:         key.NextResetAt,
 					IsBindGroup:         key.IsBindGroup,
 					Group:               key.Group,
+					Groups:              service.Group().BindGroups(key.Group, key.Groups),
 					IpWhitelist:         key.IpWhitelist,
 					IpBlacklist:         key.IpBlacklist,
 					Remark:              key.Remark,
@@ -782,7 +791,7 @@ func (s *sAppKey) BatchOperate(ctx context.Context, params model.AppKeyBatchOper
 					CyclePeriod:         params.CyclePeriod,
 					PeriodUnit:          params.PeriodUnit,
 					IsBindGroup:         params.IsBindGroup,
-					Group:               params.Group,
+					Groups:              service.Group().BindGroups(params.Group, params.Groups),
 					IpWhitelist:         params.IpWhitelist,
 					IpBlacklist:         params.IpBlacklist,
 					Remark:              params.Remark,
@@ -895,7 +904,7 @@ func (s *sAppKey) BatchOperate(ctx context.Context, params model.AppKeyBatchOper
 						CyclePeriod:         params.CyclePeriod,
 						PeriodUnit:          params.PeriodUnit,
 						IsBindGroup:         params.IsBindGroup,
-						Group:               params.Group,
+						Groups:              service.Group().BindGroups(params.Group, params.Groups),
 						IpWhitelist:         params.IpWhitelist,
 						IpBlacklist:         params.IpBlacklist,
 						Remark:              params.Remark,
@@ -914,7 +923,7 @@ func (s *sAppKey) BatchOperate(ctx context.Context, params model.AppKeyBatchOper
 			for _, key := range keys {
 				if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-					if err = s.ChangeStatus(ctx, model.AppKeyChangeStatusReq{
+					if err := s.ChangeStatus(ctx, model.AppKeyChangeStatusReq{
 						Id:     key.Id,
 						Status: gconv.Int(params.Value),
 					}); err != nil {
@@ -931,7 +940,7 @@ func (s *sAppKey) BatchOperate(ctx context.Context, params model.AppKeyBatchOper
 			for _, key := range keys {
 				if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-					if err = s.Delete(ctx, key.Id); err != nil {
+					if err := s.Delete(ctx, key.Id); err != nil {
 						logger.Error(ctx, err)
 					}
 

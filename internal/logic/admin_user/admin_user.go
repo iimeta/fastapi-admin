@@ -549,7 +549,7 @@ func (s *sAdminUser) Delete(ctx context.Context, params model.UserDeleteReq) err
 			for _, app := range apps {
 				if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-					if err = service.App().Delete(ctx, app.Id); err != nil {
+					if err := service.App().Delete(ctx, app.Id); err != nil {
 						logger.Error(ctx, err)
 					}
 

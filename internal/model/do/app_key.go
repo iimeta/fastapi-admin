@@ -25,6 +25,7 @@ type AppKey struct {
 	NextResetAt         int64    `bson:"next_reset_at"`                // 下次重置时间
 	IsBindGroup         bool     `bson:"is_bind_group"`                // 是否绑定分组
 	Group               string   `bson:"group"`                        // 绑定分组
+	Groups              []string `bson:"groups"`                       // 绑定分组(多个, 按顺序重试)
 	IpWhitelist         []string `bson:"ip_whitelist"`                 // IP白名单
 	IpBlacklist         []string `bson:"ip_blacklist"`                 // IP黑名单
 	Remark              string   `bson:"remark"`                       // 备注

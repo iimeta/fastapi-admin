@@ -425,7 +425,7 @@ func (s *sAdminReseller) Delete(ctx context.Context, params model.ResellerDelete
 			for _, user := range users {
 				if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-					if _, err = redis.Publish(ctx, consts.CHANGE_CHANNEL_USER, model.PubMessage{
+					if _, err := redis.Publish(ctx, consts.CHANGE_CHANNEL_USER, model.PubMessage{
 						Action:  consts.ACTION_DELETE,
 						OldData: user,
 					}); err != nil {
@@ -447,7 +447,7 @@ func (s *sAdminReseller) Delete(ctx context.Context, params model.ResellerDelete
 			for _, app := range apps {
 				if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-					if err = service.App().Delete(ctx, app.Id); err != nil {
+					if err := service.App().Delete(ctx, app.Id); err != nil {
 						logger.Error(ctx, err)
 					}
 
