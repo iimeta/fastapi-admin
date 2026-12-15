@@ -1,0 +1,1 @@
+import{d as e}from"./dayjs.min.b8b268ea.js";const i=(t,r)=>r&&r.length>0?[...r]:t?[t]:[],n=t=>t?t.status===2?2:t.expires_at&&e(t.expires_at).isBefore(e())?3:0:0,s=t=>{const r=n(t);return r===2?{color:"rgb(var(--danger-6))"}:r===3?{color:"var(--color-text-4)"}:{}};export{s as g,i as t};
