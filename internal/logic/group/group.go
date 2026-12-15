@@ -1175,6 +1175,7 @@ func (s *sGroup) List(ctx context.Context, params model.GroupListReq) ([]*model.
 			Models:    result.Models,
 			Remark:    result.Remark,
 			Status:    result.Status,
+			ExpiresAt: util.FormatDateTime(result.ExpiresAt),
 		}
 
 		if service.Session().IsAdminRole(ctx) {

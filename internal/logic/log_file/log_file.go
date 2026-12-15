@@ -196,7 +196,7 @@ func (s *sLogFile) Page(ctx context.Context, params model.LogFilePageReq) (*mode
 	}
 
 	results, err := common.FindLogByPageWithSearchId(params.TraceId, filter, paging, func() ([]*entity.LogFile, error) {
-		return dao.LogFile.FindByPage(ctx, paging, filter, &dao.FindOptions{SortFields: []string{"-req_time", "status", "-created_at"}})
+		return dao.LogFile.FindByPage(ctx, paging, filter, &dao.FindOptions{SortFields: []string{"-req_time", "-created_at", "status"}})
 	})
 	if err != nil {
 		logger.Error(ctx, err)

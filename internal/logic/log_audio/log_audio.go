@@ -192,7 +192,7 @@ func (s *sLogAudio) Page(ctx context.Context, params model.LogAudioPageReq) (*mo
 	}
 
 	results, err := common.FindLogByPageWithSearchId(params.TraceId, filter, paging, func() ([]*entity.LogAudio, error) {
-		return dao.LogAudio.FindByPage(ctx, paging, filter, &dao.FindOptions{SortFields: []string{"-req_time", "status", "-created_at"}})
+		return dao.LogAudio.FindByPage(ctx, paging, filter, &dao.FindOptions{SortFields: []string{"-req_time", "-created_at", "status"}})
 	})
 	if err != nil {
 		logger.Error(ctx, err)

@@ -215,7 +215,7 @@ func (s *sLogText) Page(ctx context.Context, params model.LogTextPageReq) (*mode
 	}
 
 	findOptions := &dao.FindOptions{
-		SortFields:    []string{"-req_time", "status", "-created_at"},
+		SortFields:    []string{"-req_time", "-created_at", "status"},
 		Index:         index,
 		IncludeFields: []string{"_id", "user_id", "app_id", "action", "creator", "model", "model_type", "stream", "reasoning", "spend", "conn_time", "duration", "total_time", "req_time", "status", "internal_time", "receive_time", "is_smart_match", "provider_name", "provider_code", "err_msg"},
 	}
@@ -317,7 +317,7 @@ func (s *sLogText) Export(ctx context.Context, params model.LogTextExportReq) (s
 	}
 
 	findOptions := &dao.FindOptions{
-		SortFields:    []string{"-req_time", "status", "-created_at"},
+		SortFields:    []string{"-req_time", "-created_at", "status"},
 		IncludeFields: []string{"user_id", "app_id", "model", "spend", "req_time", "key", "creator"},
 	}
 

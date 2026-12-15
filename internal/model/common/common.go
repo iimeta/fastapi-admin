@@ -165,4 +165,6 @@ type BindGroup struct {
 	Id        string      `json:"id,omitempty"`         // 分组ID
 	Name      string      `json:"name,omitempty"`       // 分组名称
 	TimeRules []*TimeRule `json:"time_rules,omitempty"` // 分组时段规则
+	Status    int         `json:"status,omitempty"`     // 状态[1:正常, 2:禁用]
+	ExpiresAt string      `json:"expires_at,omitempty"` // 过期时间
 }

@@ -414,7 +414,7 @@ func (s *sApp) Detail(ctx context.Context, id string) (*model.App, error) {
 				logger.Error(ctx, err)
 				continue
 			}
-			detail.GroupInfos = append(detail.GroupInfos, &mcommon.BindGroup{Id: group.Id, Name: group.Name, TimeRules: common.ConvTimeRulesToPercent(group.TimeRules)})
+			detail.GroupInfos = append(detail.GroupInfos, &mcommon.BindGroup{Id: group.Id, Name: group.Name, TimeRules: common.ConvTimeRulesToPercent(group.TimeRules), Status: group.Status, ExpiresAt: util.FormatDateTime(group.ExpiresAt)})
 		}
 	}
 

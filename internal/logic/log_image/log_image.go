@@ -227,7 +227,7 @@ func (s *sLogImage) Page(ctx context.Context, params model.LogImagePageReq) (*mo
 	}
 
 	findOptions := &dao.FindOptions{
-		SortFields:    []string{"-req_time", "status", "-created_at"},
+		SortFields:    []string{"-req_time", "-created_at", "status"},
 		IncludeFields: []string{"_id", "user_id", "app_id", "creator", "model", "model_type", "prompt", "size", "action", "stream", "image_data.url", "spend", "conn_time", "duration", "total_time", "req_time", "status", "internal_time", "receive_time", "is_smart_match", "provider_name", "provider_code", "err_msg"},
 	}
 

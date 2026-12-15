@@ -196,7 +196,7 @@ func (s *sLogVideo) Page(ctx context.Context, params model.LogVideoPageReq) (*mo
 	}
 
 	results, err := common.FindLogByPageWithSearchId(params.TraceId, filter, paging, func() ([]*entity.LogVideo, error) {
-		return dao.LogVideo.FindByPage(ctx, paging, filter, &dao.FindOptions{SortFields: []string{"-req_time", "status", "-created_at"}})
+		return dao.LogVideo.FindByPage(ctx, paging, filter, &dao.FindOptions{SortFields: []string{"-req_time", "-created_at", "status"}})
 	})
 	if err != nil {
 		logger.Error(ctx, err)
