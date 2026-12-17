@@ -5,22 +5,23 @@ import "github.com/gogf/gf/v2/util/gmeta"
 // 邀请关系
 type InviteRelation struct {
 	gmeta.Meta    `collection:"invite_relation" bson:"-"`
-	Id            string `bson:"_id,omitempty"`             // 邀请关系ID
-	InviteCode    string `bson:"invite_code,omitempty"`     // 注册时使用的邀请码
-	InviterUserId int    `bson:"inviter_user_id,omitempty"` // 邀请人用户ID
-	InviteeUserId int    `bson:"invitee_user_id,omitempty"` // 被邀请人用户ID
-	Rid           int    `bson:"rid,omitempty"`             // 代理商ID, 0表示平台主管用户
-	Domain        string `bson:"domain,omitempty"`          // 注册时所属域名
-	Terminal      string `bson:"terminal,omitempty"`        // 注册终端
-	Channel       string `bson:"channel,omitempty"`         // 注册渠道
-	Account       string `bson:"account,omitempty"`         // 被邀请人注册账号
-	Ip            string `bson:"ip,omitempty"`              // 被邀请人注册IP
-	Status        int    `bson:"status,omitempty"`          // 邀请关系状态[1:已注册, 2:有效, 3:无效, 4:已取消]
-	RewardQuota   int    `bson:"reward_quota,omitempty"`    // 该邀请关系产生的奖励额度, 按系统内部整数额度存储
-	RewardId      string `bson:"reward_id,omitempty"`       // 关联的邀请收益ID
-	Remark        string `bson:"remark,omitempty"`          // 备注
-	CreatedAt     int64  `bson:"created_at,omitempty"`      // 创建时间
-	UpdatedAt     int64  `bson:"updated_at,omitempty"`      // 更新时间
+	Id            string   `bson:"_id,omitempty"`             // 邀请关系ID
+	InviteCode    string   `bson:"invite_code,omitempty"`     // 注册时使用的邀请码
+	InviterUserId int      `bson:"inviter_user_id,omitempty"` // 邀请人用户ID
+	InviteeUserId int      `bson:"invitee_user_id,omitempty"` // 被邀请人用户ID
+	Rid           int      `bson:"rid,omitempty"`             // 代理商ID, 0表示平台主管用户
+	Domain        string   `bson:"domain,omitempty"`          // 注册时所属域名
+	Terminal      string   `bson:"terminal,omitempty"`        // 注册终端
+	Channel       string   `bson:"channel,omitempty"`         // 注册渠道
+	Account       string   `bson:"account,omitempty"`         // 被邀请人注册账号
+	Ip            string   `bson:"ip,omitempty"`              // 被邀请人注册IP
+	Ips           []string `bson:"ips,omitempty"`             // 被邀请人注册候选IP, 用于IP限制统计
+	Status        int      `bson:"status,omitempty"`          // 邀请关系状态[1:已注册, 2:有效, 3:无效, 4:已取消]
+	RewardQuota   int      `bson:"reward_quota,omitempty"`    // 该邀请关系产生的奖励额度, 按系统内部整数额度存储
+	RewardId      string   `bson:"reward_id,omitempty"`       // 关联的邀请收益ID
+	Remark        string   `bson:"remark,omitempty"`          // 备注
+	CreatedAt     int64    `bson:"created_at,omitempty"`      // 创建时间
+	UpdatedAt     int64    `bson:"updated_at,omitempty"`      // 更新时间
 }
 
 // 邀请收益

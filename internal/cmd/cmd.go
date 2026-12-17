@@ -360,7 +360,7 @@ func beforeServeHook(r *ghttp.Request) {
 	r.SetCtx(ctx)
 	r.SetCtxVar(consts.SESSION_HOST, r.GetHost())
 
-	logger.Infof(r.GetCtx(), "beforeServeHook ClientIp: %s, RemoteIp: %s, IsFile: %t, URI: %s", util.GetClientIp(r), r.GetRemoteIp(), r.IsFileRequest(), r.RequestURI)
+	logger.Infof(r.GetCtx(), "beforeServeHook ClientIps: %v, RemoteIp: %s, IsFile: %t, URI: %s", util.GetClientIps(r), r.GetRemoteIp(), r.IsFileRequest(), r.RequestURI)
 
 	r.Response.Header().Set(consts.FASTAPI_REQUEST_ID, gtrace.GetTraceID(ctx))
 
@@ -376,8 +376,8 @@ func beforeServeHook(r *ghttp.Request) {
 
 	// IP黑名单拦截所有请求, 响应格式与API端保持一致
 	// 配置重新加载时会整体替换, 先取出再判断, 避免两次读取之间被替换为空
-	if ipBlacklist := config.Cfg.IpBlacklist; ipBlacklist != nil && util.IsIpBlacklisted(util.GetClientIp(r), ipBlacklist.Ips) {
-		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIp: %s, URI: %s", util.GetClientIp(r), r.RequestURI)
+	if ipBlacklist := config.Cfg.IpBlacklist; ipBlacklist != nil && util.IsIpBlacklisted(util.GetClientIps(r), ipBlacklist.Ips) {
+		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIps: %v, URI: %s", util.GetClientIps(r), r.RequestURI)
 		errorPrefix := "fastapi"
 		if config.Cfg.Core != nil && config.Cfg.Core.ErrorPrefix != "" {
 			errorPrefix = config.Cfg.Core.ErrorPrefix

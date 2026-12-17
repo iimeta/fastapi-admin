@@ -19,6 +19,7 @@ type SysConfigUpdateReq struct {
 	AdminLogin                *common.AdminLogin                `json:"admin_login,omitempty"`                   // 管理员登录
 	TwoFactor                 *common.TwoFactor                 `json:"two_factor,omitempty"`                    // 二步认证
 	IpBlacklist               *common.IpBlacklist               `json:"ip_blacklist,omitempty"`                  // IP黑名单
+	TrustedProxy              *common.TrustedProxy              `json:"trusted_proxy,omitempty"`                 // 可信代理
 	AutoDisabledError         *common.AutoDisabledError         `json:"auto_disabled_error,omitempty"`           // 自动禁用错误
 	AutoEnableError           *common.AutoEnableError           `json:"auto_enable_error,omitempty"`             // 自动启用错误
 	AutoRetryError            *common.AutoRetryError            `json:"auto_retry_error,omitempty"`              // 自动重试错误
@@ -84,6 +85,7 @@ type SysConfig struct {
 	AdminLogin                *common.AdminLogin                `json:"admin_login,omitempty"`                   // 管理员登录
 	TwoFactor                 *common.TwoFactor                 `json:"two_factor,omitempty"`                    // 二步认证
 	IpBlacklist               *common.IpBlacklist               `json:"ip_blacklist,omitempty"`                  // IP黑名单
+	TrustedProxy              *common.TrustedProxy              `json:"trusted_proxy,omitempty"`                 // 可信代理
 	AutoDisabledError         *common.AutoDisabledError         `json:"auto_disabled_error,omitempty"`           // 自动禁用错误
 	AutoEnableError           *common.AutoEnableError           `json:"auto_enable_error,omitempty"`             // 自动启用错误
 	AutoRetryError            *common.AutoRetryError            `json:"auto_retry_error,omitempty"`              // 自动重试错误

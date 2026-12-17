@@ -792,13 +792,29 @@ func (s *sInvite) sumRewardQuota(ctx context.Context, filter bson.M) int {
 }
 
 // 校验邀请注册IP限制, 返回true表示已触发限制
-func (s *sInvite) CheckInviteIpLimit(ctx context.Context, ip string, inviterUserId int, siteConfig *entity.SiteConfig) bool {
-	if siteConfig == nil || ip == "" {
+func (s *sInvite) CheckInviteIpLimit(ctx context.Context, ips []string, inviterUserId int, siteConfig *entity.SiteConfig) bool {
+
+	if siteConfig == nil {
 		return false
 	}
+
+	// 候选IP任一触发限制即视为触发, 真实IP始终在候选中, 伪造转发头无法绕过
+	for _, ip := range ips {
+		if ip != "" && s.checkInviteIpLimit(ctx, ip, inviterUserId, siteConfig) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (s *sInvite) checkInviteIpLimit(ctx context.Context, ip string, inviterUserId int, siteConfig *entity.SiteConfig) bool {
+
+	// 旧数据只有ip字段
+	ipFilter := bson.A{bson.M{"ips": ip}, bson.M{"ip": ip}}
 	if siteConfig.InviteConfig.IpDailyLimit > 0 {
 		todayStart := gtime.Now().StartOfDay().TimestampMilli()
-		count, err := dao.InviteRelation.CountDocuments(ctx, bson.M{"ip": ip, "created_at": bson.M{"$gte": todayStart}})
+		count, err := dao.InviteRelation.CountDocuments(ctx, bson.M{"$or": ipFilter, "created_at": bson.M{"$gte": todayStart}})
 		if err != nil {
 			logger.Error(ctx, err)
 			return true
@@ -807,8 +823,9 @@ func (s *sInvite) CheckInviteIpLimit(ctx context.Context, ip string, inviterUser
 			return true
 		}
 	}
+
 	if siteConfig.InviteConfig.IpTotalLimit > 0 {
-		count, err := dao.InviteRelation.CountDocuments(ctx, bson.M{"ip": ip})
+		count, err := dao.InviteRelation.CountDocuments(ctx, bson.M{"$or": ipFilter})
 		if err != nil {
 			logger.Error(ctx, err)
 			return true
@@ -817,8 +834,9 @@ func (s *sInvite) CheckInviteIpLimit(ctx context.Context, ip string, inviterUser
 			return true
 		}
 	}
+
 	if siteConfig.InviteConfig.IpPerInviterLimit > 0 {
-		count, err := dao.InviteRelation.CountDocuments(ctx, bson.M{"ip": ip, "inviter_user_id": inviterUserId})
+		count, err := dao.InviteRelation.CountDocuments(ctx, bson.M{"$or": ipFilter, "inviter_user_id": inviterUserId})
 		if err != nil {
 			logger.Error(ctx, err)
 			return true
@@ -827,6 +845,7 @@ func (s *sInvite) CheckInviteIpLimit(ctx context.Context, ip string, inviterUser
 			return true
 		}
 	}
+
 	return false
 }
 

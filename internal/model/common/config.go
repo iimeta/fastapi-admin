@@ -115,6 +115,10 @@ type IpBlacklist struct {
 	Ips []string `bson:"ips" json:"ips"` // IP黑名单
 }
 
+type TrustedProxy struct {
+	Ips []string `bson:"ips" json:"ips"` // 可信代理
+}
+
 type TwoFactor struct {
 	Open        bool `bson:"open"         json:"open"`         // 开关
 	Force       bool `bson:"force"        json:"force"`        // 强制绑定

@@ -139,6 +139,15 @@ func (s *sSysConfig) Update(ctx context.Context, params model.SysConfigUpdateReq
 			}
 		}
 		sysConfig = &do.SysConfig{IpBlacklist: params.IpBlacklist}
+	case "trusted_proxy":
+		if params.TrustedProxy == nil {
+			params.TrustedProxy = &common.TrustedProxy{}
+		}
+		// 空列表也要保存, 表示仅信任回环地址和本机IP
+		if params.TrustedProxy.Ips, err = util.NormalizeTrustedProxyList("可信代理", params.TrustedProxy.Ips); err != nil {
+			return nil, err
+		}
+		sysConfig = &do.SysConfig{TrustedProxy: params.TrustedProxy}
 	case "auto_disabled_error":
 		sysConfig = &do.SysConfig{AutoDisabledError: params.AutoDisabledError}
 	case "auto_enable_error":
@@ -287,6 +296,7 @@ func (s *sSysConfig) Detail(ctx context.Context) (*model.SysConfig, error) {
 		AdminLogin:                sysConfig.AdminLogin,
 		TwoFactor:                 sysConfig.TwoFactor,
 		IpBlacklist:               sysConfig.IpBlacklist,
+		TrustedProxy:              sysConfig.TrustedProxy,
 		AutoDisabledError:         sysConfig.AutoDisabledError,
 		AutoEnableError:           sysConfig.AutoEnableError,
 		AutoRetryError:            sysConfig.AutoRetryError,
@@ -356,6 +366,8 @@ func (s *sSysConfig) Reset(ctx context.Context, params model.SysConfigResetReq) 
 		sysConfigUpdateReq.TwoFactor = s.Default().TwoFactor
 	case "ip_blacklist":
 		sysConfigUpdateReq.IpBlacklist = s.Default().IpBlacklist
+	case "trusted_proxy":
+		sysConfigUpdateReq.TrustedProxy = s.Default().TrustedProxy
 	case "auto_disabled_error":
 		sysConfigUpdateReq.AutoDisabledError = s.Default().AutoDisabledError
 	case "auto_enable_error":
@@ -655,6 +667,13 @@ func (s *sSysConfig) Init(ctx context.Context) (sysConfig *entity.SysConfig, err
 		}
 	}
 
+	if sysConfig.TrustedProxy == nil {
+		if sysConfig, err = s.Reset(ctx, model.SysConfigResetReq{Action: "trusted_proxy"}); err != nil {
+			logger.Error(ctx, err)
+			return nil, err
+		}
+	}
+
 	return sysConfig, nil
 }
 
@@ -816,6 +835,9 @@ func (s *sSysConfig) Default() *do.SysConfig {
 			LockMinutes: 30,
 		},
 		IpBlacklist: &common.IpBlacklist{
+			Ips: []string{},
+		},
+		TrustedProxy: &common.TrustedProxy{
 			Ips: []string{},
 		},
 		AutoDisabledError: &common.AutoDisabledError{

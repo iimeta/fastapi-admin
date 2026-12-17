@@ -49,7 +49,7 @@ type (
 		// 取消邀请关系, 同时撤销关联的待申请收益
 		ManageRelationsCancel(ctx context.Context, params model.InviteRelationCancelReq) error
 		// 校验邀请注册IP限制, 返回true表示已触发限制
-		CheckInviteIpLimit(ctx context.Context, ip string, inviterUserId int, siteConfig *entity.SiteConfig) bool
+		CheckInviteIpLimit(ctx context.Context, ips []string, inviterUserId int, siteConfig *entity.SiteConfig) bool
 		// 校验邀请人是否超出单日或累计收益次数上限, 返回true表示已达上限
 		CheckRewardLimit(ctx context.Context, inviterUserId int, siteConfig *entity.SiteConfig) bool
 		// 用户首次登录时激活邀请关系: REGISTERED(1)->VALID(2), 并创建注册奖励
