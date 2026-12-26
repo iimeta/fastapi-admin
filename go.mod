@@ -12,7 +12,7 @@ require (
 	github.com/iimeta/fastapi-sdk/v2 v2.5.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/tjfoc/gmsm v1.4.1
-	github.com/xuri/excelize/v2 v2.11.1
+	github.com/xuri/excelize/v2 v2.11.2-0.20261112001334-388f1fe7576a
 	go.mongodb.org/mongo-driver/v2 v2.11.0
 	gopkg.in/gomail.v2 v2.0.0-20160411212932-81ebce5c23df
 )
