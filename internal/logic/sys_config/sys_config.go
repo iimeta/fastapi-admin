@@ -1389,6 +1389,12 @@ func (s *sSysConfig) Default() *do.SysConfig {
 					ModelType:   100,
 					RequestData: `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`,
 				},
+				{
+					Provider:    sconsts.PROVIDER_TYPESAFE,
+					Model:       "all",
+					ModelType:   10000,
+					RequestData: `{"model":"{{.model}}","state":"The food was delicious.","questions":{"positive":{"type":"noul","instructions":"Is this review positive?"}}}`,
+				},
 			},
 		},
 		Debug: &common.Debug{
