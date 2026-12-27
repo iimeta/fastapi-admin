@@ -44,6 +44,7 @@ type SysConfig struct {
 	ModelAgentSessionKeep     *common.ModelAgentSessionKeep     `bson:"model_agent_session_keep,omitempty"`      // 会话保持
 	ModelAgentSessionKeepTask *common.ModelAgentSessionKeepTask `bson:"model_agent_session_keep_task,omitempty"` // 会话保持清理任务
 	ServiceUnavailable        *common.ServiceUnavailable        `bson:"service_unavailable,omitempty"`           // 暂停服务
+	ElevenLabs                *common.ElevenLabs                `bson:"elevenlabs,omitempty"`                    // ElevenLabs官方接口
 	GeneralApi                *common.GeneralApi                `bson:"general_api,omitempty"`                   // 通用API
 	Test                      *common.Test                      `bson:"test,omitempty"`                          // 测试
 	Debug                     *common.Debug                     `bson:"debug,omitempty"`                         // 调试

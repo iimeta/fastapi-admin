@@ -205,6 +205,13 @@ func (s *sSysConfig) Update(ctx context.Context, params model.SysConfigUpdateReq
 			}
 		}
 		sysConfig = &do.SysConfig{ServiceUnavailable: params.ServiceUnavailable}
+	case "elevenlabs":
+		if params.ElevenLabs != nil {
+			if err = checkElevenLabs(params.ElevenLabs); err != nil {
+				return nil, err
+			}
+		}
+		sysConfig = &do.SysConfig{ElevenLabs: params.ElevenLabs}
 	case "general_api":
 		if params.GeneralApi != nil {
 			if params.GeneralApi.IpWhitelist, err = util.NormalizeIpList("IP白名单", params.GeneralApi.IpWhitelist); err != nil {
@@ -319,6 +326,7 @@ func (s *sSysConfig) Detail(ctx context.Context) (*model.SysConfig, error) {
 		ModelAgentSessionKeep:     sysConfig.ModelAgentSessionKeep,
 		ModelAgentSessionKeepTask: sysConfig.ModelAgentSessionKeepTask,
 		ServiceUnavailable:        sysConfig.ServiceUnavailable,
+		ElevenLabs:                sysConfig.ElevenLabs,
 		GeneralApi:                sysConfig.GeneralApi,
 		Test:                      sysConfig.Test,
 		Debug:                     sysConfig.Debug,
@@ -428,6 +436,8 @@ func (s *sSysConfig) Reset(ctx context.Context, params model.SysConfigResetReq) 
 		sysConfigUpdateReq.ModelAgentSessionKeepTask = s.Default().ModelAgentSessionKeepTask
 	case "service_unavailable":
 		sysConfigUpdateReq.ServiceUnavailable = s.Default().ServiceUnavailable
+	case "elevenlabs":
+		sysConfigUpdateReq.ElevenLabs = s.Default().ElevenLabs
 	case "general_api":
 		sysConfigUpdateReq.GeneralApi = s.Default().GeneralApi
 	case "test":
@@ -571,6 +581,13 @@ func (s *sSysConfig) Init(ctx context.Context) (sysConfig *entity.SysConfig, err
 
 	if sysConfig.BatchTask == nil {
 		if sysConfig, err = s.Reset(ctx, model.SysConfigResetReq{Action: "batch_task"}); err != nil {
+			logger.Error(ctx, err)
+			return nil, err
+		}
+	}
+
+	if sysConfig.ElevenLabs == nil {
+		if sysConfig, err = s.Reset(ctx, model.SysConfigResetReq{Action: "elevenlabs"}); err != nil {
 			logger.Error(ctx, err)
 			return nil, err
 		}
@@ -1089,6 +1106,10 @@ func (s *sSysConfig) Default() *do.SysConfig {
 				"172.17.0.1",
 			},
 		},
+		ElevenLabs: &common.ElevenLabs{
+			Open:   false,
+			Voices: []*common.ElevenLabsVoice{},
+		},
 		GeneralApi: &common.GeneralApi{
 			Open:        false,
 			IpWhitelist: []string{},
@@ -1166,6 +1187,12 @@ func (s *sSysConfig) Default() *do.SysConfig {
 					Model:       "all",
 					ModelType:   8,
 					RequestData: `{"model":"{{.model}}","input":"A video of a cat","background":true,"response_format":{"type":"video","delivery":"uri"}}`,
+				},
+				{
+					Provider:    sconsts.PROVIDER_ELEVENLABS,
+					Model:       "all",
+					ModelType:   5,
+					RequestData: `{"model":"{{.model}}","input":"Hello.","voice":"alloy"}`,
 				},
 				{
 					Provider:    sconsts.PROVIDER_AZURE,

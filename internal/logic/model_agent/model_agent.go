@@ -1086,8 +1086,23 @@ func (s *sModelAgent) QuickFillModel(ctx context.Context, params model.ModelAgen
 		return nil, err
 	}
 
+	isElevenLabs := false
+	if params.ProviderId != "" {
+		provider, err := dao.Provider.FindById(ctx, params.ProviderId)
+		if err != nil {
+			logger.Error(ctx, err)
+			return nil, err
+		}
+		isElevenLabs = provider.Code == sconsts.PROVIDER_ELEVENLABS
+	}
+
 	result := &model.ModelsRes{}
-	if _, _, err := sutil.HttpGet(ctx, fmt.Sprintf("%s://%s/v1/models", baseUrl.Scheme, baseUrl.Host), g.MapStrStr{"Authorization": "Bearer " + keys[0]}, nil, &result, config.Cfg.Http.Timeout*time.Second, config.Cfg.Http.ProxyUrl, nil); err != nil {
+	if isElevenLabs {
+		if result, err = elevenLabsModels(ctx, params.BaseUrl, keys[0]); err != nil {
+			logger.Error(ctx, err)
+			return nil, errors.New("获取数据异常, 请手动选择模型")
+		}
+	} else if _, _, err := sutil.HttpGet(ctx, fmt.Sprintf("%s://%s/v1/models", baseUrl.Scheme, baseUrl.Host), g.MapStrStr{"Authorization": "Bearer " + keys[0]}, nil, &result, config.Cfg.Http.Timeout*time.Second, config.Cfg.Http.ProxyUrl, nil); err != nil {
 		logger.Error(ctx, err)
 		return nil, errors.New("获取数据异常, 请手动选择模型")
 	}
@@ -1240,6 +1255,10 @@ func (s *sModelAgent) TestModel(ctx context.Context, params model.ModelAgentTest
 		if requestData == "" && test.Provider == sconsts.PROVIDER_OPENAI && test.ModelType == m.Type {
 			requestData = test.RequestData
 		}
+	}
+
+	if provider.Code == sconsts.PROVIDER_ELEVENLABS {
+		return testElevenLabs(ctx, options, params.ModelAgentId, m.Type, requestData), nil
 	}
 
 	if requestData == "" {
