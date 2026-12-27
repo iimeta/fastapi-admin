@@ -2,6 +2,7 @@ package do
 
 import (
 	"github.com/gogf/gf/v2/util/gmeta"
+	"github.com/iimeta/fastapi-admin/v2/internal/model/common"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 )
 
@@ -43,4 +44,6 @@ type TaskVideo struct {
 	Updater            string             `bson:"updater,omitempty"`               // 更新人
 	CreatedAt          int64              `bson:"created_at,omitempty"`            // 创建时间
 	UpdatedAt          int64              `bson:"updated_at,omitempty"`            // 更新时间
+
+	Pricing *common.VideoPricingSnapshot `bson:"pricing,omitempty"` // 创建任务时的价格档位, 完成后按实际用量重新匹配
 }

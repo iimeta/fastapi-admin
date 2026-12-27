@@ -210,15 +210,37 @@ func videoGeneration(ctx context.Context, usage smodel.Usage, spend *common.Spen
 }
 
 // 按实际输出秒数重算视频生成花费: 异步任务完成后按秒补计费 (Sora/百炼/MiniMax/xAI 等)
-func RecalcVideoSecondsSpend(spend *common.Spend, seconds int) {
+func RecalcVideoSecondsSpend(spend *common.Spend, seconds int, metrics ...*smodel.VideoMetrics) {
 
 	if spend == nil || spend.VideoGeneration == nil || seconds <= 0 {
 		return
 	}
 
 	spend.VideoGeneration.Seconds = seconds
-	if spend.VideoGeneration.Pricing != nil {
-		spend.VideoGeneration.SpendTokens = math.Ceil(consts.QUOTA_DEFAULT_UNIT*spend.VideoGeneration.Pricing.OnceRatio) * float64(seconds)
+
+	if pricing := spend.VideoGeneration.Pricing; pricing != nil {
+
+		inputSeconds, outputSeconds := 0.0, float64(seconds)
+
+		if len(metrics) > 0 && metrics[0] != nil {
+
+			if pricing.IsExactSeconds && metrics[0].OutputSeconds > 0 {
+				outputSeconds = metrics[0].OutputSeconds
+			}
+
+			if pricing.InputRatio > 0 {
+				if inputSeconds = metrics[0].InputSeconds; !pricing.IsExactSeconds {
+					inputSeconds = math.Ceil(inputSeconds)
+				}
+			}
+		}
+
+		if pricing.IsExactSeconds || inputSeconds > 0 {
+			spend.VideoGeneration.InputSeconds = inputSeconds
+			spend.VideoGeneration.OutputSeconds = outputSeconds
+		}
+
+		spend.VideoGeneration.SpendTokens = ceilTokens(math.Ceil(consts.QUOTA_DEFAULT_UNIT*pricing.OnceRatio)*outputSeconds + math.Ceil(consts.QUOTA_DEFAULT_UNIT*pricing.InputRatio)*inputSeconds)
 	}
 
 	if spend.VideoGeneration.SpendTokens <= 0 {
@@ -236,6 +258,11 @@ func RecalcVideoSecondsSpend(spend *common.Spend, seconds int) {
 	if spend.GroupId != "" && spend.GroupTimeRule != nil {
 		spend.TotalSpendTokens = discountTokens(spend.TotalSpendTokens, spend.GroupTimeRule.Discount)
 	}
+}
+
+// 向上取整, 忽略小数秒相乘产生的浮点误差
+func ceilTokens(tokens float64) float64 {
+	return math.Ceil(math.Round(tokens*1000) / 1000)
 }
 
 // 一次

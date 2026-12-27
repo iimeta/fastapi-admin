@@ -402,7 +402,7 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 			logger.Errorf(ctx, "sTaskVideo finishCompleted task: %s volcengine completed without usage, skip billing", taskVideo.Id)
 		}
 	case seconds > 0:
-		common.RecalcVideoSecondsSpend(&logVideo.Spend, seconds)
+		common.RecalcVideoSecondsSpend(&logVideo.Spend, seconds, retrieve.Metrics)
 	case retrieve.Usage != nil:
 		common.Billing(ctx, *retrieve.Usage, &logVideo.Spend)
 	}
