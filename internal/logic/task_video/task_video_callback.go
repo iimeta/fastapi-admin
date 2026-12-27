@@ -9,14 +9,18 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/grpool"
 	"github.com/gogf/gf/v2/util/grand"
+	"github.com/iimeta/fastapi-admin/v2/internal/config"
 	"github.com/iimeta/fastapi-admin/v2/internal/dao"
 	"github.com/iimeta/fastapi-admin/v2/internal/errors"
+	mcommon "github.com/iimeta/fastapi-admin/v2/internal/model/common"
 	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
 	"github.com/iimeta/fastapi-admin/v2/utility/logger"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
@@ -112,6 +116,27 @@ func (s *sTaskVideo) notifyCallback(ctx context.Context, taskVideo *entity.TaskV
 	}
 }
 
+// 网关自身判定的失败可能带有上游任务号、渠道信息等, 与网关查询接口(errors.ShieldError)一样按"不屏蔽错误"配置处理
+func callbackError(taskVideo *entity.TaskVideo) (code, message string) {
+
+	message = taskVideo.Error.Message
+
+	isNotShield := func(cfg *mcommon.NotShieldError) bool {
+		return cfg != nil && cfg.Open && (slices.Contains(cfg.WhitelistUserIds, taskVideo.UserId) || slices.Contains(cfg.WhitelistKeys, taskVideo.Creator) ||
+			slices.ContainsFunc(cfg.Errors, func(notShieldError string) bool { return strings.Contains(message, notShieldError) }))
+	}
+
+	if !isNotShield(config.Cfg.NotShieldError) {
+		return "-1", "Unknown Error."
+	}
+
+	if isVideoJobHandle(taskVideo.JobId) {
+		message = strings.ReplaceAll(message, taskVideo.JobId, taskVideo.VideoId)
+	}
+
+	return taskVideo.Error.Code, message
+}
+
 // 与官方一致: 回调体与查询响应相同, 只替换任务号、模型名和文件地址; 官方没有列出 cancelled 状态的回调
 func volcCallbackBody(taskVideo *entity.TaskVideo) map[string]any {
 
@@ -133,7 +158,8 @@ func volcCallbackBody(taskVideo *entity.TaskVideo) map[string]any {
 	if body == nil || body["created_at"] == nil {
 		body = map[string]any{"created_at": taskVideo.CreatedAt / 1000, "updated_at": taskVideo.UpdatedAt / 1000}
 		if taskVideo.Error != nil {
-			body["error"] = map[string]any{"code": taskVideo.Error.Code, "message": taskVideo.Error.Message}
+			code, message := callbackError(taskVideo)
+			body["error"] = map[string]any{"code": code, "message": message}
 		}
 	}
 
@@ -179,7 +205,8 @@ func miniMaxCallbackBody(taskVideo *entity.TaskVideo) map[string]any {
 	if item == nil || item["created_at"] == nil {
 		item = map[string]any{"created_at": taskVideo.CreatedAt / 1000, "updated_at": taskVideo.UpdatedAt / 1000}
 		if taskVideo.Error != nil {
-			item["error"] = map[string]any{"code": taskVideo.Error.Code, "message": taskVideo.Error.Message}
+			code, message := callbackError(taskVideo)
+			item["error"] = map[string]any{"code": code, "message": message}
 		}
 	}
 

@@ -11,8 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/iimeta/fastapi-admin/v2/internal/config"
 	"github.com/iimeta/fastapi-admin/v2/internal/dao"
+	"github.com/iimeta/fastapi-admin/v2/internal/model/common"
 	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -208,5 +211,39 @@ func TestConvOfficialRequest(t *testing.T) {
 
 	if seconds := videoSecondsFromRequest(&entity.TaskVideo{RequestData: map[string]any{"parameters": bson.D{{Key: "duration", Value: 8}}}}); seconds != 8 {
 		t.Fatalf("seconds = %d", seconds)
+	}
+}
+
+// 网关自身判定的失败带有上游任务号和响应原文, 回调与查询接口一样按"不屏蔽错误"配置处理
+func TestCallbackShieldsInternalError(t *testing.T) {
+
+	message := `error, status code: 404, response: {"message":"task up-1 not found"}`
+
+	task := &entity.TaskVideo{
+		VideoId: "video_1", JobId: "up-1", Status: "failed", CreatedAt: 1, UpdatedAt: 1, Creator: "sk-1", UserId: 1,
+		Error:        &smodel.VideoError{Code: "upstream_not_found", Message: message},
+		ResponseData: map[string]any{"status": "failed", "error": map[string]any{"code": "upstream_not_found", "message": message}},
+	}
+
+	cfg := config.Cfg
+	config.Cfg = &config.Config{SysConfig: &entity.SysConfig{}}
+	defer func() { config.Cfg = cfg }()
+
+	for name, build := range videoCallbackBodies {
+
+		config.Cfg.NotShieldError = nil
+		if raw, _ := json.Marshal(build(task)); strings.Contains(string(raw), "up-1") || strings.Contains(string(raw), "404") || !strings.Contains(string(raw), "Unknown Error.") {
+			t.Errorf("%s: %s", name, raw)
+		}
+
+		// 命中不屏蔽配置时返回原因, 但上游任务号仍换成网关任务号
+		for _, notShieldError := range []*common.NotShieldError{
+			{Open: true, WhitelistUserIds: []int{1}}, {Open: true, WhitelistKeys: []string{"sk-1"}}, {Open: true, Errors: []string{"not found"}},
+		} {
+			config.Cfg.NotShieldError = notShieldError
+			if raw, _ := json.Marshal(build(task)); strings.Contains(string(raw), "up-1") || !strings.Contains(string(raw), "task video_1 not found") {
+				t.Errorf("%s: %s", name, raw)
+			}
+		}
 	}
 }
