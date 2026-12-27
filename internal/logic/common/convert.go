@@ -159,6 +159,9 @@ func ConvModelPricingToRatio(pricing common.Pricing) common.Pricing {
 	if pricing.Audio != nil {
 		pricing.Audio.InputRatio = ConvRatio(pricing.Audio.InputRatio)
 		pricing.Audio.OutputRatio = ConvRatio(pricing.Audio.OutputRatio)
+		for _, addon := range pricing.Audio.Addons {
+			addon.Ratio = ConvRatio(addon.Ratio)
+		}
 	}
 
 	// 音频缓存
@@ -243,6 +246,9 @@ func ConvModelPricingToPrice(pricing common.Pricing) common.Pricing {
 	if pricing.Audio != nil {
 		pricing.Audio.InputRatio = ConvPrice(pricing.Audio.InputRatio)
 		pricing.Audio.OutputRatio = ConvPrice(pricing.Audio.OutputRatio)
+		for _, addon := range pricing.Audio.Addons {
+			addon.Ratio = ConvPrice(addon.Ratio)
+		}
 	}
 
 	// 音频缓存
@@ -366,8 +372,12 @@ func ConvSpend(spend common.Spend) common.Spend {
 		if spend.Audio.Pricing != nil {
 			spend.Audio.Pricing.InputRatio = ConvPrice(spend.Audio.Pricing.InputRatio)
 			spend.Audio.Pricing.OutputRatio = ConvPrice(spend.Audio.Pricing.OutputRatio)
+			for _, addon := range spend.Audio.Pricing.Addons {
+				addon.Ratio = ConvPrice(addon.Ratio)
+			}
 		}
 
+		spend.Audio.AddonTokens = ConvQuotaUnitReverse(int(spend.Audio.AddonTokens))
 		spend.Audio.SpendTokens = ConvQuotaUnitReverse(int(spend.Audio.SpendTokens))
 	}
 
