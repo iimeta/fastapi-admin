@@ -242,6 +242,21 @@ func TestXAIOfficialErrors(t *testing.T) {
 	})
 }
 
+// 素材号由上游校验, 后台不检查归属, 原样提交
+func TestSubmitKeepsAsset(t *testing.T) {
+
+	up := newFakeUpstream(t)
+	up.create = reply(200, `{"id":"job-1"}`)
+
+	s, id := prepareTask(t, "VolcEngine", up.URL, &entity.TaskVideo{RequestData: map[string]any{
+		"model": "m", "content": bson.A{bson.M{"type": "image_url", "image_url": bson.M{"url": "asset://asset-unregistered"}}},
+	}}, bson.M{"format": "official"})
+
+	if task := runTask(t, s, id, 1); task.Status != "in_progress" || task.JobId != "job-1" || len(up.submits) != 1 || !strings.Contains(up.submits[0], `"url":"asset://asset-unregistered"`) {
+		t.Fatalf("status: %s, submits: %v, error: %s", task.Status, up.submits, errorCode(task))
+	}
+}
+
 func TestNeverResubmitWhenResultUnknown(t *testing.T) {
 	for name, create := range map[string]func(w http.ResponseWriter){
 		"断线":    dropConnection,
