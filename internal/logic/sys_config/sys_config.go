@@ -709,6 +709,8 @@ func (s *sSysConfig) Default() *do.SysConfig {
 			ShortTimeout:            500,
 			LongTimeout:             600,
 			AllowRequestAbort:       false,
+			IsCheckStreamEnd:        false,
+			StreamFailedBillingRule: 1,
 		},
 		Api: &common.Api{
 			Apis: []common.ApiItem{{
