@@ -212,3 +212,8 @@ const (
 	STATUS_RESOLVED       = 5 // 已解决: 问题已解决
 	STATUS_CLOSED         = 6 // 已关闭: 工单已归档
 )
+
+const (
+	VIDEO_FORMAT_OPENAI   = "openai"   // 视频任务请求数据为OpenAI格式, 提交时由适配器转换
+	VIDEO_FORMAT_OFFICIAL = "official" // 视频任务请求数据为厂商官方格式, 提交时原样发送
+)

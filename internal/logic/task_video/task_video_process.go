@@ -3,6 +3,8 @@ package task_video
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"slices"
 	"time"
 
 	"github.com/gogf/gf/v2/os/gctx"
@@ -12,6 +14,7 @@ import (
 	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
 	"github.com/iimeta/fastapi-admin/v2/internal/config"
+	"github.com/iimeta/fastapi-admin/v2/internal/consts"
 	"github.com/iimeta/fastapi-admin/v2/internal/dao"
 	"github.com/iimeta/fastapi-admin/v2/internal/errors"
 	"github.com/iimeta/fastapi-admin/v2/internal/logic/common"
@@ -21,6 +24,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/utility/util"
 	sdk "github.com/iimeta/fastapi-sdk/v2"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
+	serrors "github.com/iimeta/fastapi-sdk/v2/errors"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi-sdk/v2/options"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -78,6 +82,13 @@ func (s *sTaskVideo) processVideoTask(ctx context.Context, taskVideo *entity.Tas
 		logger.Infof(ctx, "sTaskVideo processVideoTask task: %s log_video failed but request_data present, resubmit instead of log_failed", taskVideo.Id)
 	}
 
+	// 查询固定使用任务提交时的渠道和密钥
+	if taskVideo.Key != "" && taskVideo.ModelAgent != nil {
+		logVideo.Key = taskVideo.Key
+		logVideo.ModelAgentId = taskVideo.ModelAgentId
+		logVideo.ModelAgent = taskVideo.ModelAgent
+	}
+
 	if logVideo.ModelAgent == nil {
 		logger.Errorf(ctx, "sTaskVideo processVideoTask task: %s log_video: %s has no model_agent", taskVideo.Id, logVideo.Id)
 		s.failTask(ctx, taskVideo, "model_agent_not_found", "log_video has no model_agent", nil, logVideo.Id)
@@ -85,22 +96,38 @@ func (s *sTaskVideo) processVideoTask(ctx context.Context, taskVideo *entity.Tas
 	}
 
 	provider, err := dao.Provider.FindById(ctx, logVideo.ModelAgent.ProviderId)
+	if err != nil && taskVideo.ProviderCode != "" && errors.Is(err, mongo.ErrNoDocuments) {
+		// 提供商已删除, 按提交时的厂商代码继续查询
+		provider, err = &entity.Provider{Id: logVideo.ModelAgent.ProviderId, Code: taskVideo.ProviderCode}, nil
+	}
 	if err != nil {
 		logger.Error(ctx, err)
 		s.failTask(ctx, taskVideo, "provider_not_found", err.Error(), nil, logVideo.Id)
 		return
 	}
 
-	if isAttemptTimeout(taskVideo) {
-		logger.Errorf(ctx, "sTaskVideo processVideoTask task: %s attempt timeout, job_id: %s", taskVideo.Id, taskVideo.JobId)
-		s.retryOrFail(ctx, taskVideo, logVideo, "timeout", errors.New("generation timeout"), nil, true)
-		return
-	}
-
 	httpTimeout := videoHTTPTimeout()
 
 	if videoPollHandle(taskVideo) == "" {
-		s.submitOnce(ctx, taskVideo, logVideo, provider, httpTimeout)
+
+		if taskVideo.SubmittedAt == 0 {
+			s.submitOnce(ctx, taskVideo, logVideo, provider, httpTimeout)
+			return
+		}
+
+		// 已经发起过提交但没有拿到上游任务号(如提交途中进程退出), 上游可能已受理, 不能重新提交.
+		// 等到提交请求必然结束后再判失败, 避免误伤其他实例上正在进行的提交
+		if gtime.TimestampMilli()-taskVideo.SubmittedAt >= (httpTimeout + time.Minute).Milliseconds() {
+			logger.Errorf(ctx, "sTaskVideo processVideoTask task: %s submitted without job_id, submit result unknown", taskVideo.Id)
+			s.failTask(ctx, taskVideo, errCodeSubmitUnknown, submitUnknownMessage, nil, logVideo.Id)
+		}
+		return
+	}
+
+	// 有上游任务号时, 无论等待多久都只查询原任务, 不重新提交; 超过上游最长保留时间才放弃
+	if age := videoSubmittedAge(taskVideo); age >= videoPollMaxAge {
+		logger.Errorf(ctx, "sTaskVideo processVideoTask task: %s job_id: %s no result after %s, give up", taskVideo.Id, taskVideo.JobId, age)
+		s.failTask(ctx, taskVideo, "timeout", "generation timeout", nil, logVideo.Id)
 		return
 	}
 
@@ -114,6 +141,10 @@ func (s *sTaskVideo) submitOnce(ctx context.Context, taskVideo *entity.TaskVideo
 		agentChanged, e := s.switchRetryAgent(ctx, taskVideo, logVideo, []string{logVideo.ModelAgentId}, []string{logVideo.Key}, taskVideo.Retry)
 		if e != nil {
 			logger.Errorf(ctx, "sTaskVideo submitOnce task: %s switch agent failed: %v, skip", taskVideo.Id, e)
+			// 一直没有可用渠道时不能无限等待
+			if limit := videoAttemptTimeout(); limit > 0 && taskVideo.UpdatedAt > 0 && gtime.TimestampMilli()-taskVideo.UpdatedAt >= limit.Milliseconds() {
+				s.failTask(ctx, taskVideo, "no_available_agent", e.Error(), nil, logVideo.Id)
+			}
 			return
 		}
 
@@ -130,12 +161,24 @@ func (s *sTaskVideo) submitOnce(ctx context.Context, taskVideo *entity.TaskVideo
 		}
 	}
 
+	// 先落库提交时间再提交: 之后即使进程退出也能知道已经提交过
+	if !s.markSubmitted(ctx, taskVideo) {
+		return
+	}
+
 	taskCtx, cancel := context.WithTimeout(ctx, timeout)
 	created, errCode, err := s.submitVideoJob(taskCtx, taskVideo, logVideo, provider, timeout)
 
 	cancel()
 
 	if err != nil {
+
+		if isSubmitUnknown(errCode, err) {
+			logger.Errorf(ctx, "sTaskVideo submitOnce task: %s submit result unknown, will not resubmit, error: %v", taskVideo.Id, err)
+			s.failTask(ctx, taskVideo, errCodeSubmitUnknown, submitUnknownMessage+" "+err.Error(), util.ConvToMap(created.ResponseBytes), logVideo.Id)
+			return
+		}
+
 		s.retryOrFail(ctx, taskVideo, logVideo, errCode, err, util.ConvToMap(created.ResponseBytes), true)
 		return
 	}
@@ -147,7 +190,7 @@ func (s *sTaskVideo) submitOnce(ctx context.Context, taskVideo *entity.TaskVideo
 
 	jobId := created.Id
 	if jobId == "" || (isLocalVideoId(jobId) && jobId == taskVideo.VideoId) {
-		s.retryOrFail(ctx, taskVideo, logVideo, "submit_response_invalid", errors.New("create video task failed: missing or local task_id"), util.ConvToMap(created.ResponseBytes), true)
+		s.failTask(ctx, taskVideo, "submit_response_invalid", "create video task failed: missing or local task_id", util.ConvToMap(created.ResponseBytes), logVideo.Id)
 		return
 	}
 
@@ -179,8 +222,21 @@ func (s *sTaskVideo) pollOnce(ctx context.Context, taskVideo *entity.TaskVideo, 
 	cancel()
 
 	if err != nil {
+
+		if isUpstreamNotFound(err) && videoSubmittedAge(taskVideo) >= videoNotFoundMaxAge {
+			logger.Errorf(ctx, "sTaskVideo pollOnce task: %s job %s not found in upstream, error: %v", taskVideo.Id, jobId, err)
+			s.failTask(ctx, taskVideo, "upstream_not_found", err.Error(), nil, logVideo.Id)
+			return
+		}
+
 		logger.Errorf(ctx, "sTaskVideo pollOnce task: %s retrieve job %s error: %v, wait next tick", taskVideo.Id, jobId, err)
 		s.advanceFakeProgress(ctx, gtime.TimestampMilli(), taskVideo)
+		return
+	}
+
+	// 百炼用 UNKNOWN 表示查不到任务, 有效期内出现时不能当成任务已过期
+	if job.Status == "expired" && provider.Code == sconsts.PROVIDER_BAILIAN && videoSubmittedAge(taskVideo) < videoNotFoundMaxAge {
+		logger.Errorf(ctx, "sTaskVideo pollOnce task: %s job %s unknown in upstream, wait next tick", taskVideo.Id, jobId)
 		return
 	}
 
@@ -190,7 +246,11 @@ func (s *sTaskVideo) pollOnce(ctx context.Context, taskVideo *entity.TaskVideo, 
 	case "failed", "expired", "deleted", "cancelled":
 		s.failVideoJob(ctx, taskVideo, logVideo, job)
 	case "queued", "in_progress", "running", "pending":
-		s.updateRunningProgress(ctx, taskVideo, job.Progress)
+		if isSyncSubmitted(taskVideo) {
+			s.updateRunningJob(ctx, taskVideo, job)
+		} else {
+			s.updateRunningProgress(ctx, taskVideo, job.Progress)
+		}
 	default:
 		logger.Errorf(ctx, "sTaskVideo pollOnce task: %s job %s unknown status: %s, wait next tick", taskVideo.Id, jobId, job.Status)
 		s.advanceFakeProgress(ctx, gtime.TimestampMilli(), taskVideo)
@@ -472,7 +532,7 @@ func (s *sTaskVideo) failVideoJob(ctx context.Context, taskVideo *entity.TaskVid
 		logId = logVideo.Id
 	}
 
-	s.failTask(ctx, taskVideo, code, message, util.ConvToMap(job.ResponseBytes), logId)
+	s.finishFailed(ctx, taskVideo, failedVideoStatus(taskVideo, job.Status), code, message, util.ConvToMap(job.ResponseBytes), logId)
 	s.billVideoUsage(ctx, logVideo, job.Usage)
 }
 
@@ -601,6 +661,7 @@ func (s *sTaskVideo) retryOrFail(ctx context.Context, taskVideo *entity.TaskVide
 	update := bson.M{"retry": taskVideo.Retry + 1}
 	if abandon {
 		update["job_id"] = videoJobResubmit
+		update["submitted_at"] = 0
 	}
 
 	logger.Errorf(ctx, "sTaskVideo retryOrFail task: %s failed: %s, retry: %d/%d, abandon: %v", taskVideo.Id, errCode, taskVideo.Retry+1, retryCount, abandon)
@@ -726,13 +787,119 @@ func videoAttemptTimeout() time.Duration {
 	return 0
 }
 
-func isAttemptTimeout(taskVideo *entity.TaskVideo) bool {
+const (
+	// 上游任务最长保留时间, 超过后已无法查询
+	videoPollMaxAge = 7 * 24 * time.Hour
+	// 上游持续查不到任务多久后才判失败
+	videoNotFoundMaxAge = 24 * time.Hour
 
-	timeout := videoAttemptTimeout()
+	errCodeSubmitUnknown = "submit_unknown"
+	submitUnknownMessage = "The upstream did not confirm the submission, the task may or may not have been created, not resubmitted."
+)
 
-	if timeout <= 0 || taskVideo == nil || taskVideo.UpdatedAt <= 0 {
+// 在网关内当场提交给上游的厂商官方接口: 状态直接跟随上游, 不占用后台提交的并发数. 接入新厂商时在这里登记
+var syncSubmitProviders = []string{sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN}
+
+func isSyncSubmitted(taskVideo *entity.TaskVideo) bool {
+	return taskVideo.Format == consts.VIDEO_FORMAT_OFFICIAL && taskVideo.SubmittedAt > 0 &&
+		isVideoJobHandle(taskVideo.JobId) && slices.Contains(syncSubmitProviders, taskVideo.ProviderCode)
+}
+
+// 失败任务落库的状态: 官方接口需要区分上游的过期和取消, 其他接口保持统一的 failed
+func failedVideoStatus(taskVideo *entity.TaskVideo, status string) string {
+
+	if isSyncSubmitted(taskVideo) && (status == "expired" || status == "cancelled") {
+		return status
+	}
+
+	return "failed"
+}
+
+func videoSubmittedAge(taskVideo *entity.TaskVideo) time.Duration {
+
+	since := taskVideo.SubmittedAt
+	if since == 0 {
+		since = taskVideo.CreatedAt
+	}
+
+	if since == 0 {
+		return 0
+	}
+
+	return time.Duration(gtime.TimestampMilli()-since) * time.Millisecond
+}
+
+// 请求已经发给上游, 但不能确定上游没有受理
+func isSubmitUnknown(errCode string, err error) bool {
+	switch errCode {
+	case "timeout", "generation_error":
+		return !serrors.IsSubmitRejected(err)
+	case "submit_response_invalid":
+		return true
+	default:
+		return false
+	}
+}
+
+func isUpstreamNotFound(err error) bool {
+
+	requestError := &serrors.RequestError{}
+	if errors.As(err, &requestError) {
+		return requestError.HttpStatusCode == http.StatusNotFound
+	}
+
+	apiError := &serrors.ApiError{}
+
+	return errors.As(err, &apiError) && apiError.HttpStatusCode == http.StatusNotFound
+}
+
+func (s *sTaskVideo) markSubmitted(ctx context.Context, taskVideo *entity.TaskVideo) bool {
+
+	filter := videoWorkerFilter(taskVideo)
+	filter["submitted_at"] = bson.M{"$in": []any{nil, 0}}
+
+	now := gtime.TimestampMilli()
+
+	if _, err := dao.TaskVideo.FindOneAndUpdate(ctx, filter, bson.M{"submitted_at": now}); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			logger.Infof(ctx, "sTaskVideo markSubmitted task: %s already submitted by another worker, skip", taskVideo.Id)
+		} else {
+			logger.Error(ctx, err)
+		}
 		return false
 	}
 
-	return gtime.TimestampMilli()-taskVideo.UpdatedAt >= timeout.Milliseconds()
+	taskVideo.SubmittedAt = now
+
+	return true
+}
+
+// 官方接口提交的任务运行中: 状态和响应跟随上游
+func (s *sTaskVideo) updateRunningJob(ctx context.Context, taskVideo *entity.TaskVideo, job smodel.VideoJobResponse) {
+
+	status := "in_progress"
+	if job.Status == "queued" {
+		status = "queued"
+	}
+
+	update := bson.M{
+		"status":        status,
+		"response_data": util.ConvToMap(job.ResponseBytes),
+	}
+
+	if status == taskVideo.Status && taskVideo.UpdatedAt > 0 {
+		update["updated_at"] = taskVideo.UpdatedAt
+	}
+
+	if status == "in_progress" {
+		startedAt := taskVideo.UpdatedAt
+		if status != taskVideo.Status {
+			startedAt = gtime.TimestampMilli()
+		}
+		update["progress"] = mergeRunningProgress(taskVideo.Progress, job.Progress, progressForElapsed((gtime.TimestampMilli()-startedAt)/1000))
+	}
+
+	if _, err := dao.TaskVideo.FindOneAndUpdate(ctx, videoWorkerFilter(taskVideo), update); err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		logger.Error(ctx, err)
+	}
 }
