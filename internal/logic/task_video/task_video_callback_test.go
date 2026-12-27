@@ -41,7 +41,7 @@ func TestNotifyCallback(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if err := postCallback(context.Background(), server.URL, nil); err == nil || !strings.Contains(err.Error(), "not a public address") || len(bodies) != 0 {
+	if _, err := postCallback(context.Background(), server.URL, nil); err == nil || !strings.Contains(err.Error(), "not a public address") || len(bodies) != 0 {
 		t.Fatalf("private address must be rejected, err: %v", err)
 	}
 
@@ -87,6 +87,86 @@ func TestNotifyCallback(t *testing.T) {
 
 	if len(bodies) != 4 {
 		t.Fatalf("sent: %d", len(bodies))
+	}
+}
+
+func TestMiniMaxCallbackChallenge(t *testing.T) {
+
+	var (
+		challenges int
+		bodies     []map[string]any
+		echo       bool
+	)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := make(map[string]any)
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["challenge"] == nil {
+			bodies = append(bodies, body)
+			return
+		}
+		if challenges++; echo {
+			_ = json.NewEncoder(w).Encode(body)
+		}
+	}))
+	defer server.Close()
+
+	control := callbackDialControl
+	callbackDialControl = nil
+	defer func() { callbackDialControl = control }()
+
+	ctx := context.Background()
+
+	prepare := func(format string) func(update bson.M) *entity.TaskVideo {
+
+		s, id := prepareTask(t, "MiniMax", server.URL, &entity.TaskVideo{JobId: "up-1"}, bson.M{
+			"provider_code": "MiniMax", "callback_url": server.URL, "callback_pending": true, "model": "public", "request_data": bson.M{"response_format": format},
+			"response_data": bson.M{"task": bson.M{"id": "up-1", "model": "ep-1", "status": "running", "created_at": 1}},
+		})
+
+		return func(update bson.M) *entity.TaskVideo {
+			if err := dao.TaskVideo.UpdateById(ctx, id, update); err != nil {
+				t.Fatal(err)
+			}
+			task, err := dao.TaskVideo.FindById(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.notifyCallback(ctx, task)
+			if task, err = dao.TaskVideo.FindById(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			return task
+		}
+	}
+
+	// 没有通过验证的地址不发送任务内容, 三次后不再通知
+	notify := prepare("task")
+	for i := 1; i <= 3; i++ {
+		if task := notify(bson.M{"model": "public"}); task.CallbackPending != (i < 3) || len(bodies) != 0 || challenges != i {
+			t.Fatalf("round: %d, pending: %v, bodies: %v, challenges: %d", i, task.CallbackPending, bodies, challenges)
+		}
+	}
+
+	// 通过后只验证一次
+	echo, challenges = true, 0
+	notify = prepare("task")
+	notify(bson.M{"model": "public"})
+	task := notify(bson.M{"status": "completed", "video_url": "https://cdn/v.mp4", "response_data": bson.M{"task": bson.M{"id": "up-1", "created_at": 1, "content": bson.M{"url": "https://up/v.mp4"}}}})
+
+	if challenges != 1 || len(bodies) != 2 || task.CallbackPending {
+		t.Fatalf("challenges: %d, bodies: %v, pending: %v", challenges, bodies, task.CallbackPending)
+	}
+
+	first, last := bodies[0]["task"].(map[string]any), bodies[1]["task"].(map[string]any)
+	if first["id"] != task.VideoId || first["model"] != "public" || first["status"] != "running" || last["status"] != "succeeded" || last["content"].(map[string]any)["url"] != "https://cdn/v.mp4" {
+		t.Fatalf("bodies: %v", bodies)
+	}
+
+	// 平铺
+	task = prepare("flat")(bson.M{"model": "public"})
+	if flat := bodies[2]; flat["task"] != nil || flat["id"] != task.VideoId || flat["status"] != "running" {
+		t.Fatalf("flat: %v", flat)
 	}
 }
 

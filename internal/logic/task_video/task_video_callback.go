@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/grpool"
+	"github.com/gogf/gf/v2/util/grand"
 	"github.com/iimeta/fastapi-admin/v2/internal/dao"
 	"github.com/iimeta/fastapi-admin/v2/internal/errors"
 	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
@@ -30,6 +32,12 @@ const (
 // 各厂商官方格式的回调请求体. 接入新厂商的回调时在这里登记, 返回 nil 表示该状态不需要通知
 var videoCallbackBodies = map[string]func(taskVideo *entity.TaskVideo) map[string]any{
 	sconsts.PROVIDER_VOLC_ENGINE: volcCallbackBody,
+	sconsts.PROVIDER_MINIMAX:     miniMaxCallbackBody,
+}
+
+// 首次通知前需要验证回调地址的厂商
+var videoCallbackVerifies = map[string]func(ctx context.Context, callbackUrl string) error{
+	sconsts.PROVIDER_MINIMAX: verifyMiniMaxCallback,
 }
 
 // 任务状态变化时通知客户端. 每轮任务扫描一次, 发送失败的下一轮重试, 同一状态最多三次
@@ -69,10 +77,21 @@ func (s *sTaskVideo) notifyCallback(ctx context.Context, taskVideo *entity.TaskV
 		body = build(taskVideo)
 	}
 
-	retry := 0
+	retry, isVerified := 0, true
 
 	if body != nil {
-		if err := postCallback(ctx, taskVideo.CallbackUrl, body); err != nil {
+
+		var err error
+		if verify := videoCallbackVerifies[taskVideo.ProviderCode]; verify != nil && taskVideo.CallbackStatus == "" {
+			err = verify(ctx, taskVideo.CallbackUrl)
+			isVerified = err == nil
+		}
+
+		if err == nil {
+			_, err = postCallback(ctx, taskVideo.CallbackUrl, body)
+		}
+
+		if err != nil {
 			retry = taskVideo.CallbackRetry + 1
 			logger.Errorf(ctx, "sTaskVideo notifyCallback task: %s, status: %s, retry: %d, error: %v", taskVideo.Id, taskVideo.Status, retry, err)
 		}
@@ -83,7 +102,8 @@ func (s *sTaskVideo) notifyCallback(ctx context.Context, taskVideo *entity.TaskV
 	if retry == 0 || retry >= videoCallbackMaxRetry {
 		update["callback_retry"] = 0
 		update["callback_status"] = taskVideo.Status
-		update["callback_pending"] = taskVideo.Status == "queued" || taskVideo.Status == "in_progress"
+		// 地址始终没有通过验证的不再通知
+		update["callback_pending"] = isVerified && (taskVideo.Status == "queued" || taskVideo.Status == "in_progress")
 	}
 
 	// 带上状态条件: 发送期间状态又变化时, 下一轮继续通知新状态, 也不会覆盖新的更新时间
@@ -134,6 +154,74 @@ func volcCallbackBody(taskVideo *entity.TaskVideo) map[string]any {
 	return body
 }
 
+// 与官方一致: 回调体与查询响应相同, 创建时选择了 flat 则平铺
+func miniMaxCallbackBody(taskVideo *entity.TaskVideo) map[string]any {
+
+	status, ok := map[string]string{
+		"queued": "queued", "in_progress": "running", "completed": "succeeded", "failed": "failed", "expired": "failed", "cancelled": "cancelled",
+	}[taskVideo.Status]
+	if !ok {
+		return nil
+	}
+
+	item := make(map[string]any)
+
+	if data, err := json.Marshal(taskVideo.ResponseData); err == nil {
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.UseNumber()
+		_ = decoder.Decode(&item)
+	}
+
+	if inner, _ := item["task"].(map[string]any); inner != nil {
+		item = inner
+	}
+
+	if item == nil || item["created_at"] == nil {
+		item = map[string]any{"created_at": taskVideo.CreatedAt / 1000, "updated_at": taskVideo.UpdatedAt / 1000}
+		if taskVideo.Error != nil {
+			item["error"] = map[string]any{"code": taskVideo.Error.Code, "message": taskVideo.Error.Message}
+		}
+	}
+
+	item["id"] = taskVideo.VideoId
+	item["model"] = taskVideo.Model
+	item["status"] = status
+
+	if content, _ := item["content"].(map[string]any); content != nil && taskVideo.VideoUrl != "" {
+		content["url"] = resolveVideoUrl(taskVideo.VideoUrl)
+	}
+
+	if taskVideo.RequestData["response_format"] == "flat" {
+		return item
+	}
+
+	return map[string]any{"task": item}
+}
+
+// 官方要求回调地址在 3 秒内原样返回 challenge
+func verifyMiniMaxCallback(ctx context.Context, callbackUrl string) error {
+
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	challenge := grand.S(32)
+
+	data, err := postCallback(ctx, callbackUrl, map[string]any{"challenge": challenge})
+	if err != nil {
+		return err
+	}
+
+	response := struct {
+		Challenge string `json:"challenge"`
+	}{}
+
+	if err = json.Unmarshal(data, &response); err != nil || response.Challenge != challenge {
+		return errors.New("callback challenge verification failed")
+	}
+
+	return nil
+}
+
 // 回调地址由用户填写, 只允许访问公网地址, 防止借网关探测内网.
 // 在建立连接时检查实际 IP, 域名解析到内网或跳转到内网同样会被拒绝
 var callbackDialControl = func(network, address string, _ syscall.RawConn) error {
@@ -178,11 +266,11 @@ func isPublicAddr(addr netip.Addr) bool {
 	return true
 }
 
-func postCallback(ctx context.Context, callbackUrl string, body map[string]any) error {
+func postCallback(ctx context.Context, callbackUrl string, body map[string]any) ([]byte, error) {
 
 	data, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, videoCallbackTimeout)
@@ -190,7 +278,7 @@ func postCallback(ctx context.Context, callbackUrl string, body map[string]any) 
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, callbackUrl, bytes.NewReader(data))
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	request.Header.Set("Content-Type", "application/json")
@@ -202,13 +290,14 @@ func postCallback(ctx context.Context, callbackUrl string, body map[string]any) 
 
 	response, err := (&http.Client{Transport: transport}).Do(request)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer response.Body.Close()
 
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return errors.New(fmt.Sprintf("callback response status code: %d", response.StatusCode))
+		return nil, errors.New(fmt.Sprintf("callback response status code: %d", response.StatusCode))
 	}
 
-	return nil
+	// 只有验证地址时需要响应体, 限制读取长度
+	return io.ReadAll(io.LimitReader(response.Body, 4096))
 }
