@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/gogf/gf/v2/encoding/gjson"
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/gfile"
 	"github.com/gogf/gf/v2/os/grpool"
@@ -500,10 +501,9 @@ func videoSecondsFromRequest(taskVideo *entity.TaskVideo) int {
 		return seconds
 	}
 
-	if params, ok := taskVideo.RequestData["parameters"].(map[string]any); ok {
-		if seconds := gconv.Int(params["duration"]); seconds > 0 {
-			return seconds
-		}
+	// 数据库读出的嵌套数据不是 map, 先转换再取值
+	if seconds := gjson.New(gjson.MustEncode(taskVideo.RequestData)).Get("parameters.duration").Int(); seconds > 0 {
+		return seconds
 	}
 
 	return 0

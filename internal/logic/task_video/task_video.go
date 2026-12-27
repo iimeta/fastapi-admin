@@ -472,6 +472,8 @@ func (s *sTaskVideo) Task(ctx context.Context) {
 		}
 	}
 
+	s.notifyCallbacks(ctx)
+
 	s.cleanExpiredAndFiles(ctx, now)
 
 	if _, err := redis.Set(ctx, consts.TASK_VIDEO_END_TIME_KEY, gtime.TimestampMilli()); err != nil {
@@ -924,7 +926,12 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 
 		adapter := sdk.NewAdapterOfficial(ctx, adapterOpts)
 
-		bytes, _, err := adapter.VideoCreateOfficial(ctx, gjson.MustEncode(taskVideo.RequestData))
+		requestData, err := s.convOfficialRequest(ctx, taskVideo)
+		if err != nil {
+			return created, "invalid_request_data", err
+		}
+
+		bytes, _, err := adapter.VideoCreateOfficial(ctx, gjson.MustEncode(requestData))
 		if err != nil {
 			return created, submitErrCode(err), err
 		}
@@ -992,6 +999,37 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 	}
 
 	return created, "", nil
+}
+
+// 落库的是客户端原始请求, 重新提交时去掉回调地址(由后台自行通知), 并把样片任务号换成上游任务号
+func (s *sTaskVideo) convOfficialRequest(ctx context.Context, taskVideo *entity.TaskVideo) (map[string]any, error) {
+
+	// 数据库读出的嵌套数据不是 map, 先转换再取值
+	j := gjson.New(gjson.MustEncode(taskVideo.RequestData))
+
+	if taskVideo.CallbackUrl == "" && j.Get("content.0.draft_task.id").IsEmpty() {
+		return taskVideo.RequestData, nil
+	}
+
+	if taskVideo.CallbackUrl != "" {
+		if err := j.Remove("callback_url"); err != nil {
+			return nil, err
+		}
+	}
+
+	if draftId := j.Get("content.0.draft_task.id").String(); draftId != "" {
+
+		draft, err := dao.TaskVideo.FindOne(ctx, bson.M{"video_id": draftId, "creator": taskVideo.Creator})
+		if err != nil {
+			return nil, err
+		}
+
+		if err = j.Set("content.0.draft_task.id", draft.JobId); err != nil {
+			return nil, err
+		}
+	}
+
+	return j.Map(), nil
 }
 
 func canResubmitVideo(taskVideo *entity.TaskVideo) bool {

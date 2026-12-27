@@ -1,0 +1,132 @@
+//go:build integration
+
+package task_video
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+
+	"github.com/iimeta/fastapi-admin/v2/internal/dao"
+	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
+
+func TestIsPublicAddr(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"8.8.8.8": true, "2606:4700::1111": true,
+		"127.0.0.1": false, "10.0.0.1": false, "192.168.1.1": false, "169.254.169.254": false, "100.100.100.200": false,
+		"0.0.0.0": false, "::1": false, "fd00::1": false, "fe80::1": false, "::ffff:127.0.0.1": false, "64:ff9b::7f00:1": false,
+	} {
+		if got := isPublicAddr(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("%s: got %v", addr, got)
+		}
+	}
+}
+
+func TestNotifyCallback(t *testing.T) {
+
+	var bodies []map[string]any
+	status := http.StatusOK
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := make(map[string]any)
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		w.WriteHeader(status)
+	}))
+	defer server.Close()
+
+	if err := postCallback(context.Background(), server.URL, nil); err == nil || !strings.Contains(err.Error(), "not a public address") || len(bodies) != 0 {
+		t.Fatalf("private address must be rejected, err: %v", err)
+	}
+
+	control := callbackDialControl
+	callbackDialControl = nil
+	defer func() { callbackDialControl = control }()
+
+	s, id := prepareTask(t, "VolcEngine", server.URL, &entity.TaskVideo{JobId: "job-1"}, bson.M{
+		"provider_code": "VolcEngine", "callback_url": server.URL, "callback_pending": true, "model": "public",
+		"response_data": bson.M{"id": "job-1", "model": "ep-1", "status": "running", "created_at": 1},
+	})
+
+	ctx := context.Background()
+
+	notify := func() *entity.TaskVideo {
+		task, err := dao.TaskVideo.FindById(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.notifyCallback(ctx, task)
+		if task, err = dao.TaskVideo.FindById(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+
+	task := notify()
+	if len(bodies) != 1 || bodies[0]["id"] != task.VideoId || bodies[0]["model"] != "public" || bodies[0]["status"] != "running" || task.CallbackStatus != "in_progress" || !task.CallbackPending {
+		t.Fatalf("bodies: %v, task: %+v", bodies, task)
+	}
+
+	// 失败最多发送三次
+	status = http.StatusInternalServerError
+	if err := dao.TaskVideo.UpdateById(ctx, id, bson.M{"status": "failed"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 1; i <= 3; i++ {
+		if task = notify(); task.CallbackPending != (i < 3) {
+			t.Fatalf("retry: %d, pending: %v", i, task.CallbackPending)
+		}
+	}
+
+	if len(bodies) != 4 {
+		t.Fatalf("sent: %d", len(bodies))
+	}
+}
+
+func TestConvOfficialRequest(t *testing.T) {
+
+	ctx := context.Background()
+
+	s, draftId := prepareTask(t, "VolcEngine", "http://127.0.0.1", &entity.TaskVideo{JobId: "cgt-draft", Creator: "sk-1"}, bson.M{"creator": "sk-1"})
+	draft, err := dao.TaskVideo.FindById(ctx, draftId)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, id := prepareTask(t, "VolcEngine", "http://127.0.0.1", &entity.TaskVideo{}, bson.M{
+		"creator": "sk-1", "callback_url": "https://a.com/cb",
+		"request_data": bson.M{"model": "m", "callback_url": "https://a.com/cb", "content": bson.A{bson.M{"type": "draft_task", "draft_task": bson.M{"id": draft.VideoId}}}},
+	})
+
+	task, err := dao.TaskVideo.FindById(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := s.convOfficialRequest(ctx, task)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, _ := json.Marshal(data)
+	if string(raw) != `{"content":[{"draft_task":{"id":"cgt-draft"},"type":"draft_task"}],"model":"m"}` {
+		t.Fatalf("data = %s", raw)
+	}
+
+	// 不能使用其他用户的样片
+	task.Creator = "sk-2"
+	if _, err = s.convOfficialRequest(ctx, task); err == nil {
+		t.Fatal("draft of another user must be rejected")
+	}
+
+	if seconds := videoSecondsFromRequest(&entity.TaskVideo{RequestData: map[string]any{"parameters": bson.D{{Key: "duration", Value: 8}}}}); seconds != 8 {
+		t.Fatalf("seconds = %d", seconds)
+	}
+}
