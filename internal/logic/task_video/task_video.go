@@ -933,6 +933,12 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 
 		bytes, _, err := adapter.VideoCreateOfficial(ctx, gjson.MustEncode(requestData))
 		if err != nil {
+
+			// 上游明确给出任务失败结果(可能已经产生费用, 如 xAI 审核失败): 直接结束任务, 不再重新提交
+			if job, ok := sdk.VideoJobFromError(err); ok {
+				return job, "", nil
+			}
+
 			return created, submitErrCode(err), err
 		}
 

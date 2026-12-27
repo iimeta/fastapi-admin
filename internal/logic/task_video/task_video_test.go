@@ -191,6 +191,57 @@ func TestXAIOfficialKeepsNativeBody(t *testing.T) {
 	}
 }
 
+func TestXAIOfficialErrors(t *testing.T) {
+
+	const moderated = `{"status":"failed","error":{"code":"imagine:video:input-moderated","message":"moderated"},"usage":{"cost_in_usd_ticks":500000000}}`
+
+	data := map[string]any{"model": "m", "prompt": "p"}
+
+	t.Run("审核失败不再重新提交", func(t *testing.T) {
+
+		up := newFakeUpstream(t)
+		up.create = reply(400, moderated)
+
+		s, id := prepareTask(t, "X", up.URL, &entity.TaskVideo{RequestData: data}, bson.M{"format": "official"})
+
+		if task := runTask(t, s, id, 3); task.Status != "failed" || errorCode(task) != "imagine:video:input-moderated" || len(up.submits) != 1 {
+			t.Fatalf("status: %s, code: %s, submits: %d", task.Status, errorCode(task), len(up.submits))
+		}
+	})
+
+	t.Run("提交限流换渠道重试", func(t *testing.T) {
+
+		up := newFakeUpstream(t)
+		up.create = func(w http.ResponseWriter) {
+			if len(up.submits) == 1 {
+				reply(429, `{"code":"resource-exhausted","error":"Too many requests"}`)(w)
+				return
+			}
+			reply(200, `{"request_id":"job-2"}`)(w)
+		}
+
+		s, id := prepareTask(t, "X", up.URL, &entity.TaskVideo{RequestData: data}, bson.M{"format": "official"})
+
+		if task := runTask(t, s, id, 2); task.JobId != "job-2" || len(up.submits) != 2 {
+			t.Fatalf("status: %s, code: %s, submits: %d", task.Status, errorCode(task), len(up.submits))
+		}
+	})
+
+	t.Run("查询限流不判失败", func(t *testing.T) {
+
+		up := newFakeUpstream(t)
+		up.query = reply(429, `{"code":"resource-exhausted","error":"Too many requests"}`)
+
+		s, id := prepareTask(t, "X", up.URL, &entity.TaskVideo{JobId: "job-1", RequestData: data}, bson.M{
+			"format": "official", "provider_code": "X", "submitted_at": gtime.TimestampMilli(),
+		})
+
+		if task := runTask(t, s, id, 3); task.Status != "in_progress" || len(up.polls) != 3 {
+			t.Fatalf("status: %s, code: %s, polls: %d", task.Status, errorCode(task), len(up.polls))
+		}
+	})
+}
+
 func TestNeverResubmitWhenResultUnknown(t *testing.T) {
 	for name, create := range map[string]func(w http.ResponseWriter){
 		"断线":    dropConnection,

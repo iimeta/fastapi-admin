@@ -843,7 +843,7 @@ const (
 )
 
 // 在网关内当场提交给上游的厂商官方接口: 状态直接跟随上游, 不占用后台提交的并发数. 接入新厂商时在这里登记
-var syncSubmitProviders = []string{sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN}
+var syncSubmitProviders = []string{sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN, sconsts.PROVIDER_X, sconsts.PROVIDER_MINIMAX}
 
 func isSyncSubmitted(taskVideo *entity.TaskVideo) bool {
 	return taskVideo.Format == consts.VIDEO_FORMAT_OFFICIAL && taskVideo.SubmittedAt > 0 &&
