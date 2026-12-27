@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/gogf/gf/v2/encoding/gjson"
 	"github.com/gogf/gf/v2/errors/gcode"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
@@ -61,6 +60,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/utility/logger"
 	"github.com/iimeta/fastapi-admin/v2/utility/redis"
 	"github.com/iimeta/fastapi-admin/v2/utility/util"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 )
 
 var (
@@ -71,6 +71,7 @@ var (
 		Func: func(ctx context.Context, parser *gcmd.Parser) (err error) {
 
 			s := g.Server()
+			s.Logger().SetHandlers(logger.MaskHandler)
 
 			if config.Cfg.Debug.Open {
 				runtime.SetMutexProfileFraction(1) // (非必需)开启对锁调用的跟踪
@@ -360,7 +361,7 @@ func beforeServeHook(r *ghttp.Request) {
 	r.SetCtx(ctx)
 	r.SetCtxVar(consts.SESSION_HOST, r.GetHost())
 
-	logger.Infof(r.GetCtx(), "beforeServeHook ClientIps: %v, RemoteIp: %s, IsFile: %t, URI: %s", util.GetClientIps(r), r.GetRemoteIp(), r.IsFileRequest(), r.RequestURI)
+	logger.Infof(r.GetCtx(), "beforeServeHook ClientIps: %v, RemoteIp: %s, IsFile: %t, URI: %s", util.GetClientIps(r), r.GetRemoteIp(), r.IsFileRequest(), mask.URL(r.RequestURI))
 
 	r.Response.Header().Set(consts.FASTAPI_REQUEST_ID, gtrace.GetTraceID(ctx))
 
@@ -369,7 +370,7 @@ func beforeServeHook(r *ghttp.Request) {
 	// GoFrame会把请求头X-Url-Path当作路由路径, 但不会修改r.URL.Path, 带上它可以让实际执行的接口
 	// 与按r.URL.Path所做的判断不一致, 因此带该请求头的请求一律拒绝
 	if r.Header.Get(ghttp.HeaderXUrlPath) != "" {
-		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with header %s: %s, URI: %s", ghttp.HeaderXUrlPath, r.Header.Get(ghttp.HeaderXUrlPath), r.RequestURI)
+		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with header %s: %s, URI: %s", ghttp.HeaderXUrlPath, mask.URL(r.Header.Get(ghttp.HeaderXUrlPath)), mask.URL(r.RequestURI))
 		r.Response.WriteStatus(http.StatusBadRequest)
 		r.ExitAll()
 	}
@@ -377,7 +378,7 @@ func beforeServeHook(r *ghttp.Request) {
 	// IP黑名单拦截所有请求, 响应格式与API端保持一致
 	// 配置重新加载时会整体替换, 先取出再判断, 避免两次读取之间被替换为空
 	if ipBlacklist := config.Cfg.IpBlacklist; ipBlacklist != nil && util.IsIpBlacklisted(util.GetClientIps(r), ipBlacklist.Ips) {
-		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIps: %v, URI: %s", util.GetClientIps(r), r.RequestURI)
+		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIps: %v, URI: %s", util.GetClientIps(r), mask.URL(r.RequestURI))
 		errorPrefix := "fastapi"
 		if config.Cfg.Core != nil && config.Cfg.Core.ErrorPrefix != "" {
 			errorPrefix = config.Cfg.Core.ErrorPrefix
@@ -401,9 +402,9 @@ func authMiddleware(r *ghttp.Request) {
 
 		if config.Cfg.Debug.Open {
 			if gstr.HasPrefix(r.GetHeader("Content-Type"), "application/json") {
-				logger.Debugf(r.GetCtx(), "authMiddleware url: %s, request body: %s", r.GetUrl(), r.GetBodyString())
+				logger.Debugf(r.GetCtx(), "authMiddleware url: %s, request body: %s", mask.URL(r.GetUrl()), mask.JSON(r.GetBodyString()))
 			} else {
-				logger.Debugf(r.GetCtx(), "authMiddleware url: %s, Content-Type: %s, form data: %+v", r.GetUrl(), r.GetHeader("Content-Type"), parseMultipartFormData(r))
+				logger.Debugf(r.GetCtx(), "authMiddleware url: %s, Content-Type: %s, form data: %s", mask.URL(r.GetUrl()), r.GetHeader("Content-Type"), mask.JSON(parseMultipartFormData(r)))
 			}
 		}
 
@@ -515,9 +516,9 @@ func authMiddleware(r *ghttp.Request) {
 
 	if config.Cfg.Debug.Open {
 		if gstr.HasPrefix(r.GetHeader("Content-Type"), "application/json") {
-			logger.Debugf(r.GetCtx(), "authMiddleware url: %s, request body: %s", r.GetUrl(), r.GetBodyString())
+			logger.Debugf(r.GetCtx(), "authMiddleware url: %s, request body: %s", mask.URL(r.GetUrl()), mask.JSON(r.GetBodyString()))
 		} else {
-			logger.Debugf(r.GetCtx(), "authMiddleware url: %s, Content-Type: %s, form data: %+v", r.GetUrl(), r.GetHeader("Content-Type"), parseMultipartFormData(r))
+			logger.Debugf(r.GetCtx(), "authMiddleware url: %s, Content-Type: %s, form data: %s", mask.URL(r.GetUrl()), r.GetHeader("Content-Type"), mask.JSON(parseMultipartFormData(r)))
 		}
 	}
 
@@ -532,7 +533,7 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 	if r.Response.BufferLength() > 0 {
 		if config.Cfg.Debug.Open {
 			if gstr.HasPrefix(r.Response.Header().Get("Content-Type"), "application/json") {
-				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", r.GetUrl(), r.Response.BufferString())
+				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", mask.URL(r.GetUrl()), mask.JSON(r.Response.BufferString()))
 			}
 		}
 		return
@@ -584,7 +585,7 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 	}
 
 	if config.Cfg.Debug.Open {
-		logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", r.GetUrl(), gjson.MustEncodeString(content))
+		logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", mask.URL(r.GetUrl()), mask.JSON(content))
 	}
 
 	r.Response.WriteJson(content)

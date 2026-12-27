@@ -3,6 +3,7 @@ package common
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gogf/gf/v2/os/gtime"
@@ -12,6 +13,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/internal/model/common"
 	"github.com/iimeta/fastapi-admin/v2/utility/logger"
 	"github.com/iimeta/fastapi-admin/v2/utility/redis"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -24,13 +26,13 @@ func RecordSpend(ctx context.Context, userId, appId int, appKey string, rid int,
 	}()
 
 	if spend.TotalSpendTokens < 0 || spend.TotalSpendTokens > consts.MAX_SPEND_TOKENS {
-		logger.Errorf(ctx, "RecordSpend abnormal totalSpendTokens: %f, userId: %d, appId: %d, appKey: %s, force clamp to %d", spend.TotalSpendTokens, userId, appId, appKey, consts.MAX_SPEND_TOKENS)
+		logger.Errorf(ctx, "RecordSpend abnormal totalSpendTokens: %f, userId: %d, appId: %d, appKey: %s, force clamp to %d", spend.TotalSpendTokens, userId, appId, mask.Key(appKey), consts.MAX_SPEND_TOKENS)
 		spend.TotalSpendTokens = consts.MAX_SPEND_TOKENS
 	}
 
 	totalSpendTokens := int(spend.TotalSpendTokens)
 
-	logger.Infof(ctx, "RecordSpend rid: %d, userId: %d, appId: %d, appKey: %s, totalSpendTokens: %d, key: %s", rid, userId, appId, appKey, totalSpendTokens, key)
+	logger.Infof(ctx, "RecordSpend rid: %d, userId: %d, appId: %d, appKey: %s, totalSpendTokens: %d, key: %s", rid, userId, appId, mask.Key(appKey), totalSpendTokens, mask.Key(key))
 
 	usageKey := getUserUsageKey(userId)
 
@@ -275,7 +277,7 @@ func redisSpendQuota(ctx context.Context, usageKey, field string, totalTokens in
 
 	currentQuota, err := redis.HIncrBy(ctx, usageKey, field, int64(-totalTokens))
 	if err != nil {
-		logger.Errorf(ctx, "redisSpendQuota usageKey: %s, field: %s, totalTokens: %d, error: %v", usageKey, field, totalTokens, err)
+		logger.Errorf(ctx, "redisSpendQuota usageKey: %s, field: %s, totalTokens: %d, error: %v", usageKey, mask.Secret(field, quotaFieldSecret(field)), totalTokens, mask.Secret(err.Error(), quotaFieldSecret(field)))
 
 		if len(retry) == 10 {
 			return -1, err
@@ -285,7 +287,7 @@ func redisSpendQuota(ctx context.Context, usageKey, field string, totalTokens in
 
 		time.Sleep(time.Duration(len(retry)*5) * time.Second)
 
-		logger.Errorf(ctx, "redisSpendQuota usageKey: %s, field: %s, totalTokens: %d, retry: %d", usageKey, field, totalTokens, len(retry))
+		logger.Errorf(ctx, "redisSpendQuota usageKey: %s, field: %s, totalTokens: %d, retry: %d", usageKey, mask.Secret(field, quotaFieldSecret(field)), totalTokens, len(retry))
 
 		return redisSpendQuota(ctx, usageKey, field, totalTokens, retry...)
 	}
@@ -349,4 +351,12 @@ func getAppKeyTotalTokensField(appId int, appKey string) string {
 
 func getResellerUsageKey(rid int) string {
 	return fmt.Sprintf(consts.API_RESELLER_USAGE_KEY, rid)
+}
+
+// APP_KEY_QUOTA_FIELD 中带有应用密钥, 取出用于日志脱敏
+func quotaFieldSecret(field string) string {
+	if parts := strings.SplitN(field, ".", 3); len(parts) == 3 && parts[0] == "key" {
+		return strings.TrimSuffix(parts[2], ".quota")
+	}
+	return ""
 }

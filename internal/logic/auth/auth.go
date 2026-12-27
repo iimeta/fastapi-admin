@@ -29,6 +29,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/utility/logger"
 	"github.com/iimeta/fastapi-admin/v2/utility/redis"
 	"github.com/iimeta/fastapi-admin/v2/utility/util"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
@@ -1087,7 +1088,7 @@ func (s *sAuth) GenUserToken(ctx context.Context, user *model.User, isSaveSessio
 	if isSaveSession {
 
 		if err = redis.SetEX(ctx, fmt.Sprintf(consts.USER_SESSION, token), gjson.MustEncodeString(user), sessionExpire); err != nil {
-			logger.Errorf(ctx, "GenUserToken key: %s, error: %v", fmt.Sprintf(consts.USER_SESSION, token), err)
+			logger.Errorf(ctx, "GenUserToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return
 		}
 
@@ -1097,7 +1098,7 @@ func (s *sAuth) GenUserToken(ctx context.Context, user *model.User, isSaveSessio
 		}
 
 		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.USER_SESSION, token), user, sessionCacheTTL(sessionExpire)); err != nil {
-			logger.Errorf(ctx, "GenUserToken key: %s, error: %v", fmt.Sprintf(consts.USER_SESSION, token), err)
+			logger.Errorf(ctx, "GenUserToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return
 		}
 	}
@@ -1136,7 +1137,7 @@ func (s *sAuth) GetUserByToken(ctx context.Context, token string) (*model.User, 
 		logger.Error(ctx, err)
 	} else {
 		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.USER_SESSION, token), user, sessionCacheTTL(ttl)); err != nil {
-			logger.Errorf(ctx, "GetUserByToken key: %s, error: %v", fmt.Sprintf(consts.USER_SESSION, token), err)
+			logger.Errorf(ctx, "GetUserByToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 		}
 	}
 
@@ -1165,12 +1166,12 @@ func (s *sAuth) UpdateUserByToken(ctx context.Context, token string, user *model
 		logger.Error(ctx, err)
 	} else {
 		if err = redis.SetEX(ctx, fmt.Sprintf(consts.USER_SESSION, token), gjson.MustEncodeString(user), ttl); err != nil {
-			logger.Errorf(ctx, "UpdateUserByToken key: %s, error: %v", fmt.Sprintf(consts.USER_SESSION, token), err)
+			logger.Errorf(ctx, "UpdateUserByToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return err
 		}
 
 		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.USER_SESSION, token), user, sessionCacheTTL(ttl)); err != nil {
-			logger.Errorf(ctx, "UpdateUserByToken key: %s, error: %v", fmt.Sprintf(consts.USER_SESSION, token), err)
+			logger.Errorf(ctx, "UpdateUserByToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return err
 		}
 	}
@@ -1187,7 +1188,7 @@ func (s *sAuth) GenResellerToken(ctx context.Context, reseller *model.Reseller, 
 	if isSaveSession {
 
 		if err = redis.SetEX(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), gjson.MustEncodeString(reseller), sessionExpire); err != nil {
-			logger.Errorf(ctx, "GenResellerToken key: %s, error: %v", fmt.Sprintf(consts.RESELLER_SESSION, token), err)
+			logger.Errorf(ctx, "GenResellerToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return
 		}
 
@@ -1197,7 +1198,7 @@ func (s *sAuth) GenResellerToken(ctx context.Context, reseller *model.Reseller, 
 		}
 
 		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), reseller, sessionCacheTTL(sessionExpire)); err != nil {
-			logger.Errorf(ctx, "GenResellerToken key: %s, error: %v", fmt.Sprintf(consts.RESELLER_SESSION, token), err)
+			logger.Errorf(ctx, "GenResellerToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return
 		}
 	}
@@ -1232,7 +1233,7 @@ func (s *sAuth) GetResellerByToken(ctx context.Context, token string) (*model.Re
 		logger.Error(ctx, err)
 	} else {
 		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), reseller, sessionCacheTTL(ttl)); err != nil {
-			logger.Errorf(ctx, "GetResellerByToken key: %s, error: %v", fmt.Sprintf(consts.RESELLER_SESSION, token), err)
+			logger.Errorf(ctx, "GetResellerByToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 		}
 	}
 
@@ -1246,12 +1247,12 @@ func (s *sAuth) UpdateResellerByToken(ctx context.Context, token string, reselle
 		logger.Error(ctx, err)
 	} else {
 		if err = redis.SetEX(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), gjson.MustEncodeString(reseller), ttl); err != nil {
-			logger.Errorf(ctx, "UpdateResellerByToken key: %s, error: %v", fmt.Sprintf(consts.RESELLER_SESSION, token), err)
+			logger.Errorf(ctx, "UpdateResellerByToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return err
 		}
 
 		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), reseller, sessionCacheTTL(ttl)); err != nil {
-			logger.Errorf(ctx, "UpdateResellerByToken key: %s, error: %v", fmt.Sprintf(consts.RESELLER_SESSION, token), err)
+			logger.Errorf(ctx, "UpdateResellerByToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return err
 		}
 	}
@@ -1268,7 +1269,7 @@ func (s *sAuth) GenAdminToken(ctx context.Context, admin *model.SysAdmin, isSave
 	if isSaveSession {
 
 		if err = redis.SetEX(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), gjson.MustEncodeString(admin), sessionExpire); err != nil {
-			logger.Errorf(ctx, "GenAdminToken key: %s, error: %v", fmt.Sprintf(consts.ADMIN_SESSION, token), err)
+			logger.Errorf(ctx, "GenAdminToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return
 		}
 
@@ -1278,7 +1279,7 @@ func (s *sAuth) GenAdminToken(ctx context.Context, admin *model.SysAdmin, isSave
 		}
 
 		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), admin, sessionCacheTTL(sessionExpire)); err != nil {
-			logger.Errorf(ctx, "GenAdminToken key: %s, error: %v", fmt.Sprintf(consts.ADMIN_SESSION, token), err)
+			logger.Errorf(ctx, "GenAdminToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return
 		}
 	}
@@ -1313,7 +1314,7 @@ func (s *sAuth) GetAdminByToken(ctx context.Context, token string) (*model.SysAd
 		logger.Error(ctx, err)
 	} else {
 		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), admin, sessionCacheTTL(ttl)); err != nil {
-			logger.Errorf(ctx, "GetAdminByToken key: %s, error: %v", fmt.Sprintf(consts.ADMIN_SESSION, token), err)
+			logger.Errorf(ctx, "GetAdminByToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 		}
 	}
 
@@ -1327,12 +1328,12 @@ func (s *sAuth) UpdateAdminByToken(ctx context.Context, token string, admin *mod
 		logger.Error(ctx, err)
 	} else {
 		if err = redis.SetEX(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), gjson.MustEncodeString(admin), ttl); err != nil {
-			logger.Errorf(ctx, "UpdateAdminByToken key: %s, error: %v", fmt.Sprintf(consts.ADMIN_SESSION, token), err)
+			logger.Errorf(ctx, "UpdateAdminByToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return err
 		}
 
 		if err = s.tokenCache.Set(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), admin, sessionCacheTTL(ttl)); err != nil {
-			logger.Errorf(ctx, "UpdateAdminByToken key: %s, error: %v", fmt.Sprintf(consts.ADMIN_SESSION, token), err)
+			logger.Errorf(ctx, "UpdateAdminByToken token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 			return err
 		}
 	}
@@ -1346,7 +1347,7 @@ func (s *sAuth) RenewUserSession(ctx context.Context, token string, user *model.
 	sessionExpire := int64(config.Cfg.UserLoginRegister.SessionExpire)
 
 	if err := redis.SetEX(ctx, fmt.Sprintf(consts.USER_SESSION, token), gjson.MustEncodeString(user), sessionExpire); err != nil {
-		logger.Errorf(ctx, "RenewUserSession key: %s, error: %v", fmt.Sprintf(consts.USER_SESSION, token), err)
+		logger.Errorf(ctx, "RenewUserSession token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 		return err
 	}
 
@@ -1356,7 +1357,7 @@ func (s *sAuth) RenewUserSession(ctx context.Context, token string, user *model.
 	}
 
 	if err := s.tokenCache.Set(ctx, fmt.Sprintf(consts.USER_SESSION, token), user, sessionCacheTTL(sessionExpire)); err != nil {
-		logger.Errorf(ctx, "RenewUserSession key: %s, error: %v", fmt.Sprintf(consts.USER_SESSION, token), err)
+		logger.Errorf(ctx, "RenewUserSession token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 		return err
 	}
 
@@ -1369,7 +1370,7 @@ func (s *sAuth) RenewResellerSession(ctx context.Context, token string, reseller
 	sessionExpire := int64(config.Cfg.ResellerLoginRegister.SessionExpire)
 
 	if err := redis.SetEX(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), gjson.MustEncodeString(reseller), sessionExpire); err != nil {
-		logger.Errorf(ctx, "RenewResellerSession key: %s, error: %v", fmt.Sprintf(consts.RESELLER_SESSION, token), err)
+		logger.Errorf(ctx, "RenewResellerSession token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 		return err
 	}
 
@@ -1379,7 +1380,7 @@ func (s *sAuth) RenewResellerSession(ctx context.Context, token string, reseller
 	}
 
 	if err := s.tokenCache.Set(ctx, fmt.Sprintf(consts.RESELLER_SESSION, token), reseller, sessionCacheTTL(sessionExpire)); err != nil {
-		logger.Errorf(ctx, "RenewResellerSession key: %s, error: %v", fmt.Sprintf(consts.RESELLER_SESSION, token), err)
+		logger.Errorf(ctx, "RenewResellerSession token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 		return err
 	}
 
@@ -1392,7 +1393,7 @@ func (s *sAuth) RenewAdminSession(ctx context.Context, token string, admin *mode
 	sessionExpire := int64(config.Cfg.AdminLogin.SessionExpire)
 
 	if err := redis.SetEX(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), gjson.MustEncodeString(admin), sessionExpire); err != nil {
-		logger.Errorf(ctx, "RenewAdminSession key: %s, error: %v", fmt.Sprintf(consts.ADMIN_SESSION, token), err)
+		logger.Errorf(ctx, "RenewAdminSession token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 		return err
 	}
 
@@ -1402,7 +1403,7 @@ func (s *sAuth) RenewAdminSession(ctx context.Context, token string, admin *mode
 	}
 
 	if err := s.tokenCache.Set(ctx, fmt.Sprintf(consts.ADMIN_SESSION, token), admin, sessionCacheTTL(sessionExpire)); err != nil {
-		logger.Errorf(ctx, "RenewAdminSession key: %s, error: %v", fmt.Sprintf(consts.ADMIN_SESSION, token), err)
+		logger.Errorf(ctx, "RenewAdminSession token: %s, error: %v", mask.Key(token), mask.Secret(err.Error(), token))
 		return err
 	}
 
