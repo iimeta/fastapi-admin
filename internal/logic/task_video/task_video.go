@@ -508,8 +508,19 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 			"file_path": "",
 		}
 
+		if taskVideo.LastFrameUrl != "" {
+			update["last_frame_url"] = ""
+			update["last_frame_path"] = ""
+		}
+
 		if taskVideo.FilePath != "" {
 			if err := gfile.RemoveFile(taskVideo.FilePath); err != nil {
+				logger.Error(ctx, err)
+			}
+		}
+
+		if taskVideo.LastFramePath != "" {
+			if err := gfile.RemoveFile(taskVideo.LastFramePath); err != nil {
 				logger.Error(ctx, err)
 			}
 		}
@@ -560,6 +571,12 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 			}
 		}
 
+		if taskVideo.LastFramePath != "" {
+			if err := gfile.RemoveFile(taskVideo.LastFramePath); err != nil {
+				logger.Error(ctx, err)
+			}
+		}
+
 		for _, fp := range taskVideo.InputFilePaths {
 			if fp != "" {
 				if err := gfile.RemoveFile(fp); err != nil {
@@ -572,6 +589,7 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 			"video_url":        "",
 			"file_name":        "",
 			"file_path":        "",
+			"last_frame_path":  "",
 			"input_file_paths": nil,
 		}); err != nil {
 			logger.Error(ctx, err)

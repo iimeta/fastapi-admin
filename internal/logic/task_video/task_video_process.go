@@ -27,6 +27,7 @@ import (
 	serrors "github.com/iimeta/fastapi-sdk/v2/errors"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi-sdk/v2/options"
+	sutil "github.com/iimeta/fastapi-sdk/v2/util"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
@@ -284,29 +285,11 @@ func (s *sTaskVideo) storeCompletedMedia(ctx context.Context, taskVideo *entity.
 			return "", "", "", "storage_failed", errors.New("downloaded video content is empty")
 		}
 
-		storageDir := config.Cfg.VideoTask.StorageDir
+		fileName = taskVideo.VideoId + "_video." + videoFileExt(retrieve)
 
-		if storageDir == "" {
-			storageDir = "./resource/public/video/"
-		} else if !gstr.HasSuffix(storageDir, "/") {
-			storageDir = storageDir + "/"
-		}
-
-		fileName = taskVideo.VideoId + "_video.mp4"
-
-		if err = gfile.PutBytes(storageDir+fileName, content); err != nil {
+		if videoUrl, filePath, err = storeVideoFile(fileName, content); err != nil {
 			logger.Error(ctx, err)
 			return "", "", "", "storage_failed", err
-		}
-
-		filePath = storageDir + fileName
-
-		if gstr.HasPrefix(storageDir, "./resource/public/") {
-			videoUrl = "/public/" + gstr.TrimLeftStr(storageDir, "./resource/public/") + fileName
-		} else if config.Cfg.VideoTask.StorageBaseUrl == "" {
-			videoUrl = "/open/video/" + fileName
-		} else {
-			videoUrl = fileName
 		}
 
 		return videoUrl, fileName, filePath, "", nil
@@ -317,6 +300,64 @@ func (s *sTaskVideo) storeCompletedMedia(ctx context.Context, taskVideo *entity.
 	}
 
 	return "", "", "", "no_video", errors.New("no video in completed job")
+}
+
+// 保存到存储目录, 返回访问地址和文件路径
+func storeVideoFile(fileName string, content []byte) (fileUrl, filePath string, err error) {
+
+	storageDir := config.Cfg.VideoTask.StorageDir
+
+	if storageDir == "" {
+		storageDir = "./resource/public/video/"
+	} else if !gstr.HasSuffix(storageDir, "/") {
+		storageDir = storageDir + "/"
+	}
+
+	filePath = storageDir + fileName
+
+	if err = gfile.PutBytes(filePath, content); err != nil {
+		return "", "", err
+	}
+
+	if gstr.HasPrefix(storageDir, "./resource/public/") {
+		fileUrl = "/public/" + gstr.TrimLeftStr(storageDir, "./resource/public/") + fileName
+	} else if config.Cfg.VideoTask.StorageBaseUrl == "" {
+		fileUrl = "/open/video/" + fileName
+	} else {
+		fileUrl = fileName
+	}
+
+	return fileUrl, filePath, nil
+}
+
+func videoFileExt(retrieve smodel.VideoJobResponse) string {
+	if gstr.ToLower(retrieve.OutputFormat) == "mov" {
+		return "mov"
+	}
+	return "mp4"
+}
+
+// 转存尾帧图, 上游链接有效期只有24小时. 失败时保留上游地址, 不影响视频结果
+func (s *sTaskVideo) storeLastFrame(ctx context.Context, taskVideo *entity.TaskVideo, retrieve smodel.VideoJobResponse) (lastFrameUrl, lastFramePath string) {
+
+	if retrieve.LastFrameUrl == "" || !config.Cfg.VideoTask.IsEnableStorage {
+		return retrieve.LastFrameUrl, ""
+	}
+
+	content, _, err := sutil.HttpGet(ctx, retrieve.LastFrameUrl, nil, nil, nil, videoHTTPTimeout(), config.Cfg.Http.ProxyUrl, nil)
+	if err == nil && len(content) == 0 {
+		err = errors.New("last frame is empty")
+	}
+
+	if err == nil {
+		if lastFrameUrl, lastFramePath, err = storeVideoFile(taskVideo.VideoId+"_last_frame.jpg", content); err == nil {
+			return lastFrameUrl, lastFramePath
+		}
+	}
+
+	logger.Errorf(ctx, "sTaskVideo storeLastFrame task: %s, error: %v", taskVideo.Id, err)
+
+	return retrieve.LastFrameUrl, ""
 }
 
 func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.TaskVideo, logVideo *entity.LogVideo, provider *entity.Provider, retrieve smodel.VideoJobResponse, videoUrl, fileName, filePath string) {
@@ -362,6 +403,10 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 
 	if retrieve.Id != "" {
 		update["job_id"] = retrieve.Id
+	}
+
+	if retrieve.LastFrameUrl != "" {
+		update["last_frame_url"], update["last_frame_path"] = s.storeLastFrame(ctx, taskVideo, retrieve)
 	}
 
 	seconds := resolveCompletedVideoSeconds(taskVideo, logVideo, retrieve)
