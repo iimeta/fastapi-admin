@@ -24,6 +24,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
 	"github.com/iimeta/fastapi-admin/v2/utility/logger"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
+	"github.com/iimeta/fastapi-sdk/v2/volcengine"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
@@ -169,6 +170,7 @@ func volcCallbackBody(taskVideo *entity.TaskVideo) map[string]any {
 	delete(body, "draft_task_id")
 
 	if content, _ := body["content"].(map[string]any); content != nil {
+		volcengine.TrimContentUrls(content)
 		if taskVideo.VideoUrl != "" {
 			content["video_url"] = resolveVideoUrl(taskVideo.VideoUrl)
 		}

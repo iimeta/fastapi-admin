@@ -173,6 +173,22 @@ func TestMiniMaxCallbackChallenge(t *testing.T) {
 	}
 }
 
+// 回调体与查询响应一致: 不带出官方没有定义的上游链接
+func TestVolcCallbackBodyUrls(t *testing.T) {
+
+	body := volcCallbackBody(&entity.TaskVideo{
+		VideoId: "video_1", Model: "public", Status: "completed", VideoUrl: "https://cdn/v.mp4", LastFrameUrl: "https://cdn/l.png",
+		ResponseData: map[string]any{"id": "cgt-1", "created_at": 1, "content": bson.M{
+			"video_url": "https://up/v.mp4", "last_frame_url": "https://up/l.png", "extra_url": "https://up/x.mp4?sign=1", "new_field": "kept",
+		}},
+	})
+
+	content, _ := body["content"].(map[string]any)
+	if len(content) != 3 || content["video_url"] != "https://cdn/v.mp4" || content["last_frame_url"] != "https://cdn/l.png" || content["new_field"] != "kept" {
+		t.Fatalf("content = %v", content)
+	}
+}
+
 func TestConvOfficialRequest(t *testing.T) {
 
 	ctx := context.Background()
