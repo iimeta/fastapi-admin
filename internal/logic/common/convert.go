@@ -117,6 +117,8 @@ func ConvModelPricingToRatio(pricing common.Pricing) common.Pricing {
 			pricing.TextCache[i].WriteRatio = ConvRatio(textCache.WriteRatio)
 			pricing.TextCache[i].Write5MRatio = ConvRatio(textCache.Write5MRatio)
 			pricing.TextCache[i].Write1HRatio = ConvRatio(textCache.Write1HRatio)
+			pricing.TextCache[i].Write30MRatio = ConvRatio(textCache.Write30MRatio)
+			pricing.TextCache[i].Write12HRatio = ConvRatio(textCache.Write12HRatio)
 		}
 	}
 
@@ -140,6 +142,8 @@ func ConvModelPricingToRatio(pricing common.Pricing) common.Pricing {
 			pricing.TieredTextCache[i].WriteRatio = ConvRatio(tieredTextCache.WriteRatio)
 			pricing.TieredTextCache[i].Write5MRatio = ConvRatio(tieredTextCache.Write5MRatio)
 			pricing.TieredTextCache[i].Write1HRatio = ConvRatio(tieredTextCache.Write1HRatio)
+			pricing.TieredTextCache[i].Write30MRatio = ConvRatio(tieredTextCache.Write30MRatio)
+			pricing.TieredTextCache[i].Write12HRatio = ConvRatio(tieredTextCache.Write12HRatio)
 		}
 	}
 
@@ -201,6 +205,8 @@ func ConvModelPricingToPrice(pricing common.Pricing) common.Pricing {
 			pricing.TextCache[i].WriteRatio = ConvPrice(textCache.WriteRatio)
 			pricing.TextCache[i].Write5MRatio = ConvPrice(textCache.Write5MRatio)
 			pricing.TextCache[i].Write1HRatio = ConvPrice(textCache.Write1HRatio)
+			pricing.TextCache[i].Write30MRatio = ConvPrice(textCache.Write30MRatio)
+			pricing.TextCache[i].Write12HRatio = ConvPrice(textCache.Write12HRatio)
 		}
 	}
 
@@ -224,6 +230,8 @@ func ConvModelPricingToPrice(pricing common.Pricing) common.Pricing {
 			pricing.TieredTextCache[i].WriteRatio = ConvPrice(tieredTextCache.WriteRatio)
 			pricing.TieredTextCache[i].Write5MRatio = ConvPrice(tieredTextCache.Write5MRatio)
 			pricing.TieredTextCache[i].Write1HRatio = ConvPrice(tieredTextCache.Write1HRatio)
+			pricing.TieredTextCache[i].Write30MRatio = ConvPrice(tieredTextCache.Write30MRatio)
+			pricing.TieredTextCache[i].Write12HRatio = ConvPrice(tieredTextCache.Write12HRatio)
 		}
 	}
 
@@ -289,6 +297,8 @@ func ConvSpend(spend common.Spend) common.Spend {
 			spend.TextCache.Pricing.WriteRatio = ConvPrice(spend.TextCache.Pricing.WriteRatio)
 			spend.TextCache.Pricing.Write5MRatio = ConvPrice(spend.TextCache.Pricing.Write5MRatio)
 			spend.TextCache.Pricing.Write1HRatio = ConvPrice(spend.TextCache.Pricing.Write1HRatio)
+			spend.TextCache.Pricing.Write30MRatio = ConvPrice(spend.TextCache.Pricing.Write30MRatio)
+			spend.TextCache.Pricing.Write12HRatio = ConvPrice(spend.TextCache.Pricing.Write12HRatio)
 		}
 
 		spend.TextCache.SpendTokens = ConvQuotaUnitReverse(int(spend.TextCache.SpendTokens))
@@ -318,6 +328,8 @@ func ConvSpend(spend common.Spend) common.Spend {
 			spend.TieredTextCache.Pricing.WriteRatio = ConvPrice(spend.TieredTextCache.Pricing.WriteRatio)
 			spend.TieredTextCache.Pricing.Write5MRatio = ConvPrice(spend.TieredTextCache.Pricing.Write5MRatio)
 			spend.TieredTextCache.Pricing.Write1HRatio = ConvPrice(spend.TieredTextCache.Pricing.Write1HRatio)
+			spend.TieredTextCache.Pricing.Write30MRatio = ConvPrice(spend.TieredTextCache.Pricing.Write30MRatio)
+			spend.TieredTextCache.Pricing.Write12HRatio = ConvPrice(spend.TieredTextCache.Pricing.Write12HRatio)
 		}
 
 		spend.TieredTextCache.SpendTokens = ConvQuotaUnitReverse(int(spend.TieredTextCache.SpendTokens))

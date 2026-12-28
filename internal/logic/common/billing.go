@@ -41,6 +41,8 @@ func Billing(ctx context.Context, usage smodel.Usage, spend *common.Spend, isBat
 		}
 	}
 
+	cacheTTLWrite(usage, spend)
+
 	if spend.Text != nil {
 		if len(isBatch) > 0 && isBatch[0] {
 			spend.Text.SpendTokens *= 0.5
