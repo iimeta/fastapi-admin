@@ -264,11 +264,6 @@ func (s *sTaskVideo) completeOnce(ctx context.Context, taskVideo *entity.TaskVid
 	videoUrl, fileName, filePath, errCode, err := s.storeCompletedMedia(ctx, taskVideo, logVideo, provider, retrieve, timeout)
 	if err != nil {
 
-		if errCode != "storage_failed" {
-			s.retryOrFail(ctx, taskVideo, logVideo, errCode, err, util.ConvToMap(retrieve.ResponseBytes), false)
-			return
-		}
-
 		// 上游已经成功并收费, 转存失败只能稍后再试, 不能判任务失败
 		if s.retryStorage(ctx, taskVideo, errCode, err) {
 			return
