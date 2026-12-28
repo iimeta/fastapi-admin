@@ -157,3 +157,18 @@ func TestRematchVideoPricing(t *testing.T) {
 		}
 	}
 }
+
+func TestEstimateVideoTokens(t *testing.T) {
+
+	if got := EstimateVideoTokens(nil, &smodel.VideoMetrics{Size: "1280x720"}, 5); got != 108000 {
+		t.Errorf("got %d", got)
+	}
+
+	if got := EstimateVideoTokens(&common.VideoPricingSnapshot{Query: common.VideoPricingQuery{Width: 1280, Height: 720}}, &smodel.VideoMetrics{}, 5); got != 108000 {
+		t.Errorf("got %d", got)
+	}
+
+	if got := EstimateVideoTokens(nil, nil, 5); got != 0 {
+		t.Errorf("got %d", got)
+	}
+}

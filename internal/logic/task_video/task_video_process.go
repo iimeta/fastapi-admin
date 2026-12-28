@@ -451,30 +451,43 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 	case isVideoTokenBilling(provider, logVideo, retrieve.Usage):
 		common.Billing(ctx, *retrieve.Usage, &logVideo.Spend)
 	case provider != nil && provider.Code == sconsts.PROVIDER_VOLC_ENGINE:
-		if retrieve.Usage != nil {
-			common.Billing(ctx, *retrieve.Usage, &logVideo.Spend)
-		} else {
-			logger.Errorf(ctx, "sTaskVideo finishCompleted task: %s volcengine completed without usage, skip billing", taskVideo.Id)
+		// 上游没有返回 Token 用量, 按官方公式估算, 不能免费放行
+		tokens := common.EstimateVideoTokens(taskVideo.Pricing, retrieve.Metrics, seconds)
+		logger.Errorf(ctx, "sTaskVideo finishCompleted task: %s volcengine completed without usage, estimated tokens: %d", taskVideo.Id, tokens)
+		common.Billing(ctx, smodel.Usage{CompletionTokens: tokens, TotalTokens: tokens}, &logVideo.Spend)
+		if tokens > 0 && logVideo.Spend.VideoGeneration != nil {
+			logVideo.Spend.VideoGeneration.IsEstimated = true
 		}
-	case seconds > 0:
+	case seconds > 0 && logVideo.Spend.VideoGeneration != nil:
 		common.RecalcVideoSecondsSpend(&logVideo.Spend, seconds, retrieve.Metrics)
 	case retrieve.Usage != nil:
 		common.Billing(ctx, *retrieve.Usage, &logVideo.Spend)
+	default:
+		// 只按次计费的模型不依赖用量
+		common.Billing(ctx, smodel.Usage{}, &logVideo.Spend)
 	}
 
 	common.SanitizeSpendForStore(&logVideo.Spend)
+
+	update = bson.M{
+		"spend":          logVideo.Spend,
+		"model_agent_id": logVideo.ModelAgentId,
+		"model_agent":    logVideo.ModelAgent,
+		"key":            logVideo.Key,
+	}
+
+	// 配置了价格却没有算出花费时留下记录, 便于人工补扣
+	if logVideo.Spend.TotalSpendTokens <= 0 && common.HasVideoPrice(&logVideo.Spend) {
+		logger.Errorf(ctx, "sTaskVideo finishCompleted task: %s completed but not billed, no usage or seconds in upstream response", taskVideo.Id)
+		update["err_msg"] = "The video is completed but not billed: no usage or duration in the upstream response."
+	}
 
 	if err := common.RecordSpend(ctx, logVideo.UserId, logVideo.AppId, logVideo.Creator, logVideo.Rid, logVideo.Key, logVideo.Spend); err != nil {
 		logger.Error(ctx, err)
 		return
 	}
 
-	if err := dao.LogVideo.UpdateById(ctx, logVideo.Id, bson.M{
-		"spend":          logVideo.Spend,
-		"model_agent_id": logVideo.ModelAgentId,
-		"model_agent":    logVideo.ModelAgent,
-		"key":            logVideo.Key,
-	}); err != nil {
+	if err := dao.LogVideo.UpdateById(ctx, logVideo.Id, update); err != nil {
 		logger.Error(ctx, err)
 	}
 }

@@ -391,3 +391,55 @@ func TestOfficialStatusFollowsUpstream(t *testing.T) {
 		})
 	}
 }
+
+func TestCompletedNeverFree(t *testing.T) {
+
+	for name, tt := range map[string]struct {
+		provider, response string
+		spend              common.Spend
+		want               float64
+	}{
+		"火山没有用量按公式估算": {"VolcEngine", `{"id":"job-1","status":"succeeded","resolution":"720p","ratio":"16:9","duration":5,"content":{"video_url":"http://127.0.0.1/a.mp4"}}`,
+			common.Spend{BillingItems: []string{"video_generation"}, VideoGeneration: &common.VideoGenerationSpend{Pricing: &common.VideoGenerationPricing{OnceRatio: 70}}}, 108000 * 70},
+		"百炼只按次计费": {"Bailian", `{"output":{"task_id":"job-1","task_status":"SUCCEEDED","video_url":"http://127.0.0.1/a.mp4"},"usage":{"duration":5,"output_video_duration":5}}`,
+			common.Spend{BillingItems: []string{"once"}, Once: &common.OnceSpend{Pricing: &common.OncePricing{OnceRatio: 2}, SpendTokens: 2000000}}, 2000000},
+	} {
+		t.Run(name, func(t *testing.T) {
+
+			up := newFakeUpstream(t)
+			up.query = reply(200, tt.response)
+
+			s, id := prepareTask(t, tt.provider, up.URL, &entity.TaskVideo{JobId: "job-1", RequestData: map[string]any{"model": "m", "input": map[string]any{}}}, bson.M{"format": "official"})
+
+			ctx := context.Background()
+
+			task, _ := dao.TaskVideo.FindById(ctx, id)
+			if err := dao.LogVideo.UpdateOne(ctx, bson.M{"trace_id": task.TraceId}, bson.M{"spend": tt.spend}); err != nil {
+				t.Fatal(err)
+			}
+
+			userId := int(time.Now().UnixNano() % 1e9)
+
+			_, userErr := insertDoc(ctx, dao.User.MongoDB, bson.M{"user_id": userId, "quota": 1000000000})
+			_, appErr := insertDoc(ctx, dao.App.MongoDB, bson.M{"app_id": userId, "user_id": userId})
+			_, keyErr := insertDoc(ctx, dao.AppKey.MongoDB, bson.M{"key": task.TraceId, "app_id": userId})
+			logErr := dao.LogVideo.UpdateOne(ctx, bson.M{"trace_id": task.TraceId}, bson.M{"user_id": userId, "app_id": userId, "creator": task.TraceId})
+			if userErr != nil || appErr != nil || keyErr != nil || logErr != nil {
+				t.Fatal(userErr, appErr, keyErr, logErr)
+			}
+
+			if task = runTask(t, s, id, 1); task.Status != "completed" {
+				t.Fatalf("status: %s, error: %s", task.Status, errorCode(task))
+			}
+
+			if logVideo, _ := dao.LogVideo.FindOne(ctx, bson.M{"trace_id": task.TraceId}); logVideo.Spend.TotalSpendTokens != tt.want {
+				t.Fatalf("total: %f, want: %f", logVideo.Spend.TotalSpendTokens, tt.want)
+			}
+
+			user, err := dao.User.FindOne(ctx, bson.M{"user_id": userId})
+			if err != nil || float64(user.UsedQuota) != tt.want {
+				t.Fatalf("used: %+v, err: %v", user, err)
+			}
+		})
+	}
+}

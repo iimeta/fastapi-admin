@@ -1,6 +1,7 @@
 package common
 
 import (
+	"math"
 	"strings"
 
 	"github.com/gogf/gf/v2/text/gstr"
@@ -135,4 +136,28 @@ func splitVideoSize(size string) (width, height int) {
 		return gconv.Int(values[0]), gconv.Int(values[1])
 	}
 	return 0, 0
+}
+
+// EstimateVideoTokens 上游没有返回 Token 用量时, 按火山官方公式 时长 × 宽 × 高 × 帧率 / 1024 估算.
+// 输入视频时长未知时无法计入, 估算值会偏低
+func EstimateVideoTokens(snapshot *common.VideoPricingSnapshot, metrics *smodel.VideoMetrics, seconds int) int {
+
+	const fps = 24
+
+	width, height, inputSeconds := 0, 0, 0.0
+
+	if metrics != nil {
+		width, height = splitVideoSize(metrics.Size)
+		inputSeconds = metrics.InputSeconds
+	}
+
+	if (width <= 0 || height <= 0) && snapshot != nil {
+		width, height = snapshot.Query.Width, snapshot.Query.Height
+	}
+
+	return int(math.Ceil((float64(seconds) + inputSeconds) * float64(width) * float64(height) * fps / 1024))
+}
+
+func HasVideoPrice(spend *common.Spend) bool {
+	return spend.VideoGeneration != nil && spend.VideoGeneration.Pricing != nil && spend.VideoGeneration.Pricing.OnceRatio > 0
 }
