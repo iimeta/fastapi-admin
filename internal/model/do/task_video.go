@@ -38,6 +38,7 @@ type TaskVideo struct {
 	Format             string             `bson:"format,omitempty"`                // 请求数据的格式[openai:OpenAI格式, official:厂商官方格式], 旧任务为空
 	Key                string             `bson:"key,omitempty"`                   // 提交时使用的上游密钥, 后续查询、取消固定使用
 	SubmittedAt        int64              `bson:"submitted_at,omitempty"`          // 向上游提交的时间, 有值但没有上游任务ID表示提交结果不明, 不能自动重提
+	StorageRetry       int                `bson:"storage_retry,omitempty"`         // 转存失败重试次数
 	VideoMode          string             `bson:"video_mode,omitempty"`            // 是否含输入视频[no_video_input:不含视频, has_video_input:包含视频]
 	Rid                int                `bson:"rid,omitempty"`                   // 代理商ID
 	Creator            string             `bson:"creator,omitempty"`               // 创建人

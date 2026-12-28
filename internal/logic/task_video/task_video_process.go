@@ -263,8 +263,20 @@ func (s *sTaskVideo) completeOnce(ctx context.Context, taskVideo *entity.TaskVid
 
 	videoUrl, fileName, filePath, errCode, err := s.storeCompletedMedia(ctx, taskVideo, logVideo, provider, retrieve, timeout)
 	if err != nil {
-		s.retryOrFail(ctx, taskVideo, logVideo, errCode, err, util.ConvToMap(retrieve.ResponseBytes), false)
-		return
+
+		if errCode != "storage_failed" {
+			s.retryOrFail(ctx, taskVideo, logVideo, errCode, err, util.ConvToMap(retrieve.ResponseBytes), false)
+			return
+		}
+
+		// 上游已经成功并收费, 转存失败只能稍后再试, 不能判任务失败
+		if s.retryStorage(ctx, taskVideo, errCode, err) {
+			return
+		}
+
+		// 仍然失败则直接使用上游地址完成任务并结算
+		logger.Errorf(ctx, "sTaskVideo completeOnce task: %s %s: %v, fallback to upstream url", taskVideo.Id, errCode, err)
+		videoUrl, fileName, filePath = retrieve.VideoUrl, "", ""
 	}
 
 	s.finishCompleted(ctx, taskVideo, logVideo, provider, retrieve, videoUrl, fileName, filePath)
@@ -366,7 +378,7 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 	completedAt := gtime.TimestampMilli() / 1000
 	var expiresAt int64
 
-	if config.Cfg.VideoTask.IsEnableStorage {
+	if config.Cfg.VideoTask.IsEnableStorage && (filePath != "" || retrieve.ExpiresAt == nil) {
 		if videoUrl != "" && config.Cfg.VideoTask.StorageExpiresAt > 0 {
 			expiresAt = gtime.NewFromTimeStamp(completedAt).Add(config.Cfg.VideoTask.StorageExpiresAt * time.Minute).Unix()
 		}
@@ -947,4 +959,20 @@ func (s *sTaskVideo) updateRunningJob(ctx context.Context, taskVideo *entity.Tas
 	if _, err := dao.TaskVideo.FindOneAndUpdate(ctx, videoWorkerFilter(taskVideo), update); err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
 		logger.Error(ctx, err)
 	}
+}
+
+// 转存失败后留到下一轮重试, 重试次数用尽返回 false
+func (s *sTaskVideo) retryStorage(ctx context.Context, taskVideo *entity.TaskVideo, errCode string, err error) bool {
+
+	if errCode != "storage_failed" || taskVideo.StorageRetry >= config.Cfg.VideoTask.RetryCount {
+		return false
+	}
+
+	logger.Errorf(ctx, "sTaskVideo retryStorage task: %s failed: %v, retry: %d/%d", taskVideo.Id, err, taskVideo.StorageRetry+1, config.Cfg.VideoTask.RetryCount)
+
+	if _, e := dao.TaskVideo.FindOneAndUpdate(ctx, videoWorkerFilter(taskVideo), bson.M{"storage_retry": taskVideo.StorageRetry + 1}); e != nil && !errors.Is(e, mongo.ErrNoDocuments) {
+		logger.Error(ctx, e)
+	}
+
+	return true
 }

@@ -49,6 +49,11 @@ func newFakeUpstream(t *testing.T) *fakeUpstream {
 			return
 		}
 
+		if strings.HasPrefix(r.URL.Path, "/media/") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+
 		f.polls = append(f.polls, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
 		f.query(w)
 	}))
@@ -322,6 +327,23 @@ func TestSlowTaskKeepsPollingSameJob(t *testing.T) {
 
 	if task := runTask(t, s, id, 3); task.JobId != "job-1" || len(up.submits) != 0 || len(up.polls) != 3 {
 		t.Fatalf("job_id: %s, submits: %d, polls: %v", task.JobId, len(up.submits), up.polls)
+	}
+}
+
+func TestStorageFailureKeepsCompleted(t *testing.T) {
+
+	up := newFakeUpstream(t)
+	up.query = func(w http.ResponseWriter) {
+		reply(200, `{"id":"job-1","status":"succeeded","created_at":1,"updated_at":2,"content":{"video_url":"`+up.URL+`/media/a.mp4"},"usage":{"completion_tokens":10,"total_tokens":10}}`)(w)
+	}
+
+	s, id := prepareTask(t, "VolcEngine", up.URL, &entity.TaskVideo{JobId: "job-1", RequestData: map[string]any{"model": "m", "content": []any{}}}, bson.M{"format": "official"})
+	config.Cfg.VideoTask.IsEnableStorage = true
+	config.Cfg.VideoTask.StorageDir = t.TempDir()
+	config.Cfg.VideoTask.RetryCount = 0
+
+	if task := runTask(t, s, id, 3); task.Status != "completed" || task.VideoUrl != up.URL+"/media/a.mp4" || resolveVideoUrl(task.VideoUrl) != task.VideoUrl {
+		t.Fatalf("status: %s, video_url: %s, error: %s", task.Status, task.VideoUrl, errorCode(task))
 	}
 }
 

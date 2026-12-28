@@ -336,6 +336,7 @@ func (s *sTaskVideo) Regenerate(ctx context.Context, id string) error {
 	if len(taskVideo.RequestData) > 0 {
 		update["job_id"] = videoJobResubmit
 		update["submitted_at"] = 0
+		update["storage_retry"] = 0
 	}
 
 	if _, err = dao.TaskVideo.FindOneAndUpdate(ctx, bson.M{
