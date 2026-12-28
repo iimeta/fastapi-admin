@@ -516,6 +516,10 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 			update["last_frame_path"] = ""
 		}
 
+		if len(taskVideo.ExtraFiles) > 0 {
+			update["extra_files"] = nil
+		}
+
 		if taskVideo.FilePath != "" {
 			if err := gfile.RemoveFile(taskVideo.FilePath); err != nil {
 				logger.Error(ctx, err)
@@ -527,6 +531,8 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 				logger.Error(ctx, err)
 			}
 		}
+
+		removeExtraFiles(ctx, taskVideo.ExtraFiles)
 
 		for _, fp := range taskVideo.InputFilePaths {
 			if fp != "" {
@@ -580,6 +586,8 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 			}
 		}
 
+		removeExtraFiles(ctx, taskVideo.ExtraFiles)
+
 		for _, fp := range taskVideo.InputFilePaths {
 			if fp != "" {
 				if err := gfile.RemoveFile(fp); err != nil {
@@ -593,6 +601,7 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 			"file_name":        "",
 			"file_path":        "",
 			"last_frame_path":  "",
+			"extra_files":      nil,
 			"input_file_paths": nil,
 		}); err != nil {
 			logger.Error(ctx, err)
@@ -933,6 +942,11 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 		}
 
 		bytes, _, err := adapter.VideoCreateOfficial(ctx, gjson.MustEncode(requestData))
+		if created.Id = sdk.ParseVideoErrorTaskId(provider.Code, err); created.Id != "" {
+			// 上游返回错误但任务已经创建, 继续查询该任务
+			logger.Errorf(ctx, "sTaskVideo submitVideoJob task: %s job %s created with error: %v", taskVideo.Id, created.Id, err)
+			return created, "", nil
+		}
 		if err != nil {
 
 			// 上游明确给出任务失败结果(可能已经产生费用, 如 xAI 审核失败): 直接结束任务, 不再重新提交
@@ -991,6 +1005,12 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 
 		req.Model = upstreamModel
 		created, err = adapter.VideoCreate(ctx, req)
+	}
+
+	if id := sdk.ParseVideoErrorTaskId(provider.Code, err); id != "" {
+		logger.Errorf(ctx, "sTaskVideo submitVideoJob task: %s job %s created with error: %v", taskVideo.Id, id, err)
+		created.Id = id
+		return created, "", nil
 	}
 
 	if err != nil {

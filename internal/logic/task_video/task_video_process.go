@@ -3,6 +3,8 @@ package task_video
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/internal/dao"
 	"github.com/iimeta/fastapi-admin/v2/internal/errors"
 	"github.com/iimeta/fastapi-admin/v2/internal/logic/common"
+	mcommon "github.com/iimeta/fastapi-admin/v2/internal/model/common"
 	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
 	"github.com/iimeta/fastapi-admin/v2/internal/service"
 	"github.com/iimeta/fastapi-admin/v2/utility/logger"
@@ -368,6 +371,45 @@ func (s *sTaskVideo) storeLastFrame(ctx context.Context, taskVideo *entity.TaskV
 	return retrieve.LastFrameUrl, ""
 }
 
+// 转存主视频以外的文件, 如水印视频、多个输出. 失败的保留上游地址, 不影响视频结果
+func (s *sTaskVideo) storeExtraFiles(ctx context.Context, taskVideo *entity.TaskVideo, retrieve smodel.VideoJobResponse) []*mcommon.VideoFile {
+
+	files := make([]*mcommon.VideoFile, 0, len(retrieve.ExtraUrls))
+
+	for i, sourceUrl := range retrieve.ExtraUrls {
+
+		content, _, err := sutil.HttpQuiet(ctx, http.MethodGet, sourceUrl, nil, nil, videoHTTPTimeout(), config.Cfg.Http.ProxyUrl, nil)
+		if err == nil && len(content) == 0 {
+			err = errors.New("extra file is empty")
+		}
+
+		if err != nil {
+			logger.Errorf(ctx, "sTaskVideo storeExtraFiles task: %s, index: %d, error: %v", taskVideo.Id, i, err)
+			continue
+		}
+
+		fileUrl, filePath, err := storeVideoFile(fmt.Sprintf("%s_extra_%d.%s", taskVideo.VideoId, i+1, videoFileExt(retrieve)), content)
+		if err != nil {
+			logger.Errorf(ctx, "sTaskVideo storeExtraFiles task: %s, index: %d, error: %v", taskVideo.Id, i, err)
+			continue
+		}
+
+		files = append(files, &mcommon.VideoFile{SourceUrl: sourceUrl, Url: fileUrl, FilePath: filePath})
+	}
+
+	return files
+}
+
+func removeExtraFiles(ctx context.Context, files []*mcommon.VideoFile) {
+	for _, file := range files {
+		if file.FilePath != "" {
+			if err := gfile.RemoveFile(file.FilePath); err != nil {
+				logger.Error(ctx, err)
+			}
+		}
+	}
+}
+
 func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.TaskVideo, logVideo *entity.LogVideo, provider *entity.Provider, retrieve smodel.VideoJobResponse, videoUrl, fileName, filePath string) {
 
 	completedAt := gtime.TimestampMilli() / 1000
@@ -417,7 +459,14 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 		update["last_frame_url"], update["last_frame_path"] = s.storeLastFrame(ctx, taskVideo, retrieve)
 	}
 
-	seconds := resolveCompletedVideoSeconds(taskVideo, logVideo, retrieve)
+	// 主视频没有转存时其余文件也使用上游地址, 与主视频保持一致
+	var extraFiles []*mcommon.VideoFile
+	if filePath != "" && len(retrieve.ExtraUrls) > 0 {
+		extraFiles = s.storeExtraFiles(ctx, taskVideo, retrieve)
+		update["extra_files"] = extraFiles
+	}
+
+	seconds, isEstimated := resolveCompletedVideoSeconds(taskVideo, logVideo, retrieve)
 	if seconds > 0 {
 		update["seconds"] = seconds
 	}
@@ -431,6 +480,7 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 					logger.Error(ctx, e)
 				}
 			}
+			removeExtraFiles(ctx, extraFiles)
 			return
 		}
 
@@ -460,6 +510,10 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 		}
 	case seconds > 0 && logVideo.Spend.VideoGeneration != nil:
 		common.RecalcVideoSecondsSpend(&logVideo.Spend, seconds, retrieve.Metrics)
+		if isEstimated {
+			logger.Errorf(ctx, "sTaskVideo finishCompleted task: %s completed without usage, estimated seconds: %d", taskVideo.Id, seconds)
+			logVideo.Spend.VideoGeneration.IsEstimated = true
+		}
 	case retrieve.Usage != nil:
 		common.Billing(ctx, *retrieve.Usage, &logVideo.Spend)
 	default:
@@ -492,21 +546,26 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 	}
 }
 
-func resolveCompletedVideoSeconds(taskVideo *entity.TaskVideo, logVideo *entity.LogVideo, retrieve smodel.VideoJobResponse) int {
+// 上游没有返回计费用量, 请求也没有指定时长时, 按生成文件的实际时长估算
+func resolveCompletedVideoSeconds(taskVideo *entity.TaskVideo, logVideo *entity.LogVideo, retrieve smodel.VideoJobResponse) (seconds int, isEstimated bool) {
 
-	if seconds := gconv.Int(retrieve.Seconds); seconds > 0 {
-		return seconds
+	if seconds = gconv.Int(retrieve.Seconds); seconds > 0 {
+		return seconds, false
 	}
 
 	if taskVideo != nil && taskVideo.Seconds > 0 {
-		return taskVideo.Seconds
+		return taskVideo.Seconds, false
 	}
 
 	if logVideo != nil && logVideo.Spend.VideoGeneration != nil && logVideo.Spend.VideoGeneration.Seconds > 0 {
-		return logVideo.Spend.VideoGeneration.Seconds
+		return logVideo.Spend.VideoGeneration.Seconds, false
 	}
 
-	return videoSecondsFromRequest(taskVideo)
+	if retrieve.Metrics != nil && retrieve.Metrics.FileSeconds > 0 {
+		return max(int(math.Round(retrieve.Metrics.FileSeconds)), 1), true
+	}
+
+	return videoSecondsFromRequest(taskVideo), false
 }
 
 func videoSecondsFromRequest(taskVideo *entity.TaskVideo) int {
