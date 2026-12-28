@@ -30,6 +30,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/utility/redis"
 	"github.com/iimeta/fastapi-admin/v2/utility/util"
 	sdk "github.com/iimeta/fastapi-sdk/v2"
+	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi-sdk/v2/options"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -307,6 +308,11 @@ func (s *sTaskVideo) Regenerate(ctx context.Context, id string) error {
 
 	if taskVideo.Status != "in_progress" && taskVideo.Status != "failed" {
 		return errors.New("任务不在进行中或已失败状态, 无法重新生成")
+	}
+
+	// 提交路径和素材原文没有保存, 重新提交还会再次收费
+	if taskVideo.ProviderCode == sconsts.PROVIDER_KLING {
+		return errors.New("可灵任务不支持重新生成, 请由客户端重新提交")
 	}
 
 	if taskVideo.TraceId != "" {
@@ -1126,6 +1132,11 @@ func taskVideoResolution(task *entity.TaskVideo) string {
 
 	if v, ok := task.RequestData["resolution"].(string); ok {
 		return v
+	}
+
+	// 可灵的参数在 settings 中; 数据库读出的嵌套数据不是 map, 先转换再取值
+	if task.RequestData["settings"] != nil {
+		return gjson.New(gjson.MustEncode(task.RequestData["settings"])).Get("resolution").String()
 	}
 
 	return ""

@@ -598,8 +598,12 @@ func videoSecondsFromRequest(taskVideo *entity.TaskVideo) int {
 	}
 
 	// 数据库读出的嵌套数据不是 map, 先转换再取值
-	if seconds := gjson.New(gjson.MustEncode(taskVideo.RequestData)).Get("parameters.duration").Int(); seconds > 0 {
-		return seconds
+	data := gjson.New(gjson.MustEncode(taskVideo.RequestData))
+
+	for _, key := range []string{"parameters.duration", "settings.duration"} {
+		if seconds := data.Get(key).Int(); seconds > 0 {
+			return seconds
+		}
 	}
 
 	return 0
@@ -939,7 +943,7 @@ const (
 )
 
 // 在网关内当场提交给上游的厂商官方接口: 状态直接跟随上游, 不占用后台提交的并发数. 接入新厂商时在这里登记
-var syncSubmitProviders = []string{sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN, sconsts.PROVIDER_X, sconsts.PROVIDER_MINIMAX}
+var syncSubmitProviders = []string{sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN, sconsts.PROVIDER_X, sconsts.PROVIDER_MINIMAX, sconsts.PROVIDER_KLING}
 
 func isSyncSubmitted(taskVideo *entity.TaskVideo) bool {
 	return taskVideo.Format == consts.VIDEO_FORMAT_OFFICIAL && taskVideo.SubmittedAt > 0 &&
