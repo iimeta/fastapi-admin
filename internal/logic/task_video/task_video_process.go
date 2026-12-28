@@ -509,6 +509,7 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 			logVideo.Spend.VideoGeneration.IsEstimated = true
 		}
 	case seconds > 0 && logVideo.Spend.VideoGeneration != nil:
+		isEstimated = fillInputSeconds(taskVideo, &logVideo.Spend, retrieve.Metrics, seconds) || isEstimated
 		common.RecalcVideoSecondsSpend(&logVideo.Spend, seconds, retrieve.Metrics)
 		if isEstimated {
 			logger.Errorf(ctx, "sTaskVideo finishCompleted task: %s completed without usage, estimated seconds: %d", taskVideo.Id, seconds)
@@ -566,6 +567,20 @@ func resolveCompletedVideoSeconds(taskVideo *entity.TaskVideo, logVideo *entity.
 	}
 
 	return videoSecondsFromRequest(taskVideo), false
+}
+
+// 输入视频单独计费且有最低时长, 但上游没有返回输入时长: 按最低时长估算, 不能漏计
+func fillInputSeconds(taskVideo *entity.TaskVideo, spend *mcommon.Spend, metrics *smodel.VideoMetrics, seconds int) bool {
+
+	pricing := spend.VideoGeneration.Pricing
+
+	if pricing == nil || !pricing.IsInputMinOutput || pricing.InputRatio <= 0 || metrics == nil || metrics.InputSeconds > 0 || metrics.VideoInput != nil || taskVideo.VideoMode != "has_video_input" {
+		return false
+	}
+
+	metrics.InputSeconds = float64(seconds)
+
+	return true
 }
 
 func videoSecondsFromRequest(taskVideo *entity.TaskVideo) int {

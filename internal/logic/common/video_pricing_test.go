@@ -118,6 +118,12 @@ func TestRecalcVideoSecondsSpend(t *testing.T) {
 		{"没有用量明细", common.VideoGenerationPricing{OnceRatio: 0.9, InputRatio: 0.5, IsExactSeconds: true}, 6, nil, 5_400_000},
 		{"输入输出分别定价", common.VideoGenerationPricing{OnceRatio: 0.9, InputRatio: 0.54}, 5, &smodel.VideoMetrics{InputSeconds: 10, OutputSeconds: 5}, 9_900_000},
 		{"小数秒", common.VideoGenerationPricing{OnceRatio: 0.9, InputRatio: 0.54, IsExactSeconds: true}, 6, &smodel.VideoMetrics{InputSeconds: 5.02, OutputSeconds: 5.02}, 7_228_800},
+		// 可灵 4.x: 输入不足输出时按输出计; 开关默认关闭, 不影响已有配置
+		{"输入不足输出", common.VideoGenerationPricing{OnceRatio: 0.6, InputRatio: 0.6, IsExactSeconds: true, IsInputMinOutput: true}, 5, &smodel.VideoMetrics{InputSeconds: 3, OutputSeconds: 5}, 6_000_000},
+		{"输入超过输出, 4K HDR", common.VideoGenerationPricing{OnceRatio: 2.6, InputRatio: 2.1, IsExactSeconds: true, IsInputMinOutput: true}, 5, &smodel.VideoMetrics{InputSeconds: 6, OutputSeconds: 5}, 25_600_000},
+		{"输入带小数", common.VideoGenerationPricing{OnceRatio: 0.6, InputRatio: 0.6, IsExactSeconds: true, IsInputMinOutput: true}, 5, &smodel.VideoMetrics{InputSeconds: 6.25, OutputSeconds: 5}, 6_750_000},
+		{"没有输入视频", common.VideoGenerationPricing{OnceRatio: 1, InputRatio: 0.6, IsExactSeconds: true, IsInputMinOutput: true}, 5, &smodel.VideoMetrics{OutputSeconds: 5}, 5_000_000},
+		{"开关关闭", common.VideoGenerationPricing{OnceRatio: 0.6, InputRatio: 0.6, IsExactSeconds: true}, 5, &smodel.VideoMetrics{InputSeconds: 3, OutputSeconds: 5}, 4_800_000},
 	} {
 		spend := &common.Spend{VideoGeneration: &common.VideoGenerationSpend{Pricing: &tt.pricing}}
 		if RecalcVideoSecondsSpend(spend, tt.seconds, tt.metrics); spend.TotalSpendTokens != tt.want {

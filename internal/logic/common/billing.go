@@ -232,6 +232,10 @@ func RecalcVideoSecondsSpend(spend *common.Spend, seconds int, metrics ...*smode
 				if inputSeconds = metrics[0].InputSeconds; !pricing.IsExactSeconds {
 					inputSeconds = math.Ceil(inputSeconds)
 				}
+
+				if pricing.IsInputMinOutput && inputSeconds > 0 {
+					inputSeconds = max(inputSeconds, outputSeconds)
+				}
 			}
 		}
 
