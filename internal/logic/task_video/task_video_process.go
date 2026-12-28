@@ -166,6 +166,10 @@ func (s *sTaskVideo) submitOnce(ctx context.Context, taskVideo *entity.TaskVideo
 		}
 	}
 
+	if isSand(provider) && !acquireSandLimit(ctx, logVideo.ModelAgentId, sandLimitCreate, sandCreatePercent) {
+		return
+	}
+
 	// 先落库提交时间再提交: 之后即使进程退出也能知道已经提交过
 	if !s.markSubmitted(ctx, taskVideo) {
 		return
@@ -176,7 +180,20 @@ func (s *sTaskVideo) submitOnce(ctx context.Context, taskVideo *entity.TaskVideo
 
 	cancel()
 
+	if isSand(provider) {
+		observeSandLimit(ctx, logVideo.ModelAgentId, sandLimitCreate, err)
+	}
+
 	if err != nil {
+
+		// 上游限流(包括同时运行的任务数已满)只需要等待, 不消耗重试次数
+		if isSand(provider) && isSandRateLimited(err) && videoCreatedAge(taskVideo) < videoNotFoundMaxAge {
+			logger.Infof(ctx, "sTaskVideo submitOnce task: %s rate limited by upstream, wait next tick", taskVideo.Id)
+			if _, e := dao.TaskVideo.FindOneAndUpdate(ctx, videoWorkerFilter(taskVideo), bson.M{"submitted_at": 0}); e != nil && !errors.Is(e, mongo.ErrNoDocuments) {
+				logger.Error(ctx, e)
+			}
+			return
+		}
 
 		if isSubmitUnknown(errCode, err) {
 			logger.Errorf(ctx, "sTaskVideo submitOnce task: %s submit result unknown, will not resubmit, error: %v", taskVideo.Id, err)
@@ -221,10 +238,19 @@ func (s *sTaskVideo) pollOnce(ctx context.Context, taskVideo *entity.TaskVideo, 
 		}
 	}
 
+	if isSand(provider) && !s.acquireSandPoll(ctx, taskVideo) {
+		s.advanceFakeProgress(ctx, gtime.TimestampMilli(), taskVideo)
+		return
+	}
+
 	taskCtx, cancel := context.WithTimeout(ctx, timeout)
-	job, err := s.retrieveVideoJob(taskCtx, logVideo, provider, jobId, timeout)
+	job, err := s.retrieveVideoJob(taskCtx, taskVideo, logVideo, provider, jobId, timeout)
 
 	cancel()
+
+	if isSand(provider) {
+		observeSandLimit(ctx, taskVideo.ModelAgentId, sandLimitQuery, err)
+	}
 
 	if err != nil {
 
@@ -286,7 +312,15 @@ func (s *sTaskVideo) storeCompletedMedia(ctx context.Context, taskVideo *entity.
 
 		var content []byte
 
-		content, err = s.downloadVideo(ctx, logVideo, provider, taskVideo, timeout)
+		if isSand(provider) {
+			// 任务已完成但上游没有链接(如审核下架), 重试也拿不到
+			if retrieve.VideoUrl == "" {
+				return "", "", "", "no_video", errors.New("no video in completed job")
+			}
+			content, err = downloadSandVideo(ctx, retrieve.VideoUrl)
+		} else {
+			content, err = s.downloadVideo(ctx, logVideo, provider, taskVideo, timeout)
+		}
 		if err != nil {
 			logger.Error(ctx, err)
 			return "", "", "", "storage_failed", err
@@ -467,6 +501,14 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 	}
 
 	seconds, isEstimated := resolveCompletedVideoSeconds(taskVideo, logVideo, retrieve)
+
+	// 上游和请求都没有给出时长时按视频文件计费, 文件也无法读取时按最短时长计费
+	isUnknownSeconds := false
+	if seconds == 0 && isSand(provider) && logVideo.Spend.VideoGeneration != nil {
+		seconds, isUnknownSeconds = sandVideoSeconds(ctx, taskVideo, retrieve, filePath)
+		isEstimated = isUnknownSeconds
+	}
+
 	if seconds > 0 {
 		update["seconds"] = seconds
 	}
@@ -529,6 +571,10 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 		"model_agent_id": logVideo.ModelAgentId,
 		"model_agent":    logVideo.ModelAgent,
 		"key":            logVideo.Key,
+	}
+
+	if isUnknownSeconds {
+		update["err_msg"] = fmt.Sprintf("The video duration is unknown, billed as %d seconds, please check it manually.", seconds)
 	}
 
 	// 配置了价格却没有算出花费时留下记录, 便于人工补扣
@@ -818,16 +864,22 @@ func (s *sTaskVideo) retryOrFail(ctx context.Context, taskVideo *entity.TaskVide
 	}
 }
 
-func (s *sTaskVideo) retrieveVideoJob(ctx context.Context, logVideo *entity.LogVideo, provider *entity.Provider, videoId string, timeout time.Duration) (smodel.VideoJobResponse, error) {
+func (s *sTaskVideo) retrieveVideoJob(ctx context.Context, taskVideo *entity.TaskVideo, logVideo *entity.LogVideo, provider *entity.Provider, videoId string, timeout time.Duration) (smodel.VideoJobResponse, error) {
 
-	adapter := sdk.NewAdapter(ctx, &options.AdapterOptions{
+	adapterOpts := &options.AdapterOptions{
 		Provider: provider.Code,
 		Model:    s.resolveUpstreamModel(ctx, logVideo, ""),
 		Key:      logVideo.Key,
 		BaseUrl:  logVideo.ModelAgent.BaseUrl,
 		Timeout:  timeout,
 		ProxyUrl: config.Cfg.Http.ProxyUrl,
-	})
+	}
+
+	if isSand(provider) {
+		adapterOpts.Path = sandPath(taskVideo)
+	}
+
+	adapter := sdk.NewAdapter(ctx, adapterOpts)
 
 	return adapter.VideoRetrieve(ctx, smodel.VideoRetrieveRequest{VideoId: videoId})
 }
@@ -943,7 +995,7 @@ const (
 )
 
 // 在网关内当场提交给上游的厂商官方接口: 状态直接跟随上游, 不占用后台提交的并发数. 接入新厂商时在这里登记
-var syncSubmitProviders = []string{sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN, sconsts.PROVIDER_X, sconsts.PROVIDER_MINIMAX, sconsts.PROVIDER_KLING}
+var syncSubmitProviders = []string{sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN, sconsts.PROVIDER_X, sconsts.PROVIDER_MINIMAX, sconsts.PROVIDER_KLING, sconsts.PROVIDER_SAND}
 
 func isSyncSubmitted(taskVideo *entity.TaskVideo) bool {
 	return taskVideo.Format == consts.VIDEO_FORMAT_OFFICIAL && taskVideo.SubmittedAt > 0 &&

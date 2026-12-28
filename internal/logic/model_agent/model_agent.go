@@ -1317,7 +1317,7 @@ func (s *sModelAgent) TestModel(ctx context.Context, params model.ModelAgentTest
 	case 8:
 
 		switch provider.Code {
-		case sconsts.PROVIDER_GOOGLE, sconsts.PROVIDER_GCP_GEMINI, sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN, sconsts.PROVIDER_MINIMAX, sconsts.PROVIDER_X, sconsts.PROVIDER_KLING:
+		case sconsts.PROVIDER_GOOGLE, sconsts.PROVIDER_GCP_GEMINI, sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN, sconsts.PROVIDER_MINIMAX, sconsts.PROVIDER_X, sconsts.PROVIDER_KLING, sconsts.PROVIDER_SAND:
 
 			// 可灵的能力和模型在路径里
 			if provider.Code == sconsts.PROVIDER_KLING {

@@ -1336,6 +1336,12 @@ func (s *sSysConfig) Default() *do.SysConfig {
 					RequestData: `{"prompt":"A video of a cat","settings":{"resolution":"720p","duration":5}}`,
 				},
 				{
+					Provider:    sconsts.PROVIDER_SAND,
+					Model:       "all",
+					ModelType:   8,
+					RequestData: `{"model":"{{.model}}","parts":[{"type":"text","text":"A video of a cat"}],"duration":4,"aspectRatio":"16:9"}`,
+				},
+				{
 					Provider:    sconsts.PROVIDER_X,
 					Model:       "all",
 					ModelType:   1,

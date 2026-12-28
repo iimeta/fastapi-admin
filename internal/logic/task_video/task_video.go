@@ -40,6 +40,7 @@ import (
 type sTaskVideo struct {
 	videoRedsync *redsync.Redsync
 	running      sync.Map
+	sandActive   sync.Map // Sand.ai 各渠道需要轮询的任务数
 }
 
 func init() {
@@ -315,6 +316,11 @@ func (s *sTaskVideo) Regenerate(ctx context.Context, id string) error {
 		return errors.New("可灵任务不支持重新生成, 请由客户端重新提交")
 	}
 
+	// 落库的是网关素材号, 只能由网关换成上游素材号后提交
+	if hasSandAsset(taskVideo) {
+		return errors.New("任务引用了上传的素材, 无法重新生成, 请重新创建任务")
+	}
+
 	if taskVideo.TraceId != "" {
 		if err = dao.LogVideo.UpdateMany(ctx, bson.M{
 			"trace_id": taskVideo.TraceId,
@@ -407,6 +413,8 @@ func (s *sTaskVideo) Task(ctx context.Context) {
 		logger.Error(ctx, err)
 		return
 	}
+
+	s.countSandActive(taskVideos)
 
 	availableSlots := -1
 	if config.Cfg.VideoTask.ConcurrencyLimit > 0 {
@@ -927,6 +935,10 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 		Path:     logVideo.ModelAgent.Path,
 		Timeout:  timeout,
 		ProxyUrl: config.Cfg.Http.ProxyUrl,
+	}
+
+	if isSand(provider) {
+		adapterOpts.Path = sandPath(taskVideo)
 	}
 
 	submitErrCode := func(err error) string {
