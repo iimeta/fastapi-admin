@@ -3,7 +3,10 @@ package common
 import (
 	"strings"
 
+	"github.com/gogf/gf/v2/text/gstr"
+	"github.com/gogf/gf/v2/util/gconv"
 	"github.com/iimeta/fastapi-admin/v2/internal/model/common"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 )
 
 // MatchVideoPricing 选择视频生成的价格档位, 没有匹配的档位时返回默认档位.
@@ -82,4 +85,54 @@ func isVideoResolutionPricing(p *common.VideoGenerationPricing) bool {
 
 func normalizeVideoResolution(resolution string) string {
 	return strings.ToLower(strings.TrimSpace(resolution))
+}
+
+// RematchVideoPricing 任务完成后按上游返回的实际分辨率、是否含输入视频等重新选择价格档位.
+// 创建时只能按请求参数推测; 上游没有返回的项沿用创建时的条件, 没有匹配的档位时保留原档位
+func RematchVideoPricing(spend *common.Spend, snapshot *common.VideoPricingSnapshot, metrics *smodel.VideoMetrics) {
+
+	if spend.VideoGeneration == nil || snapshot == nil || metrics == nil {
+		return
+	}
+
+	query := snapshot.Query
+
+	if metrics.Resolution != "" {
+		query.Resolution = metrics.Resolution
+	}
+
+	if width, height := splitVideoSize(metrics.Size); width > 0 && height > 0 {
+		query.Width, query.Height = width, height
+	}
+
+	if metrics.VideoInput != nil {
+		if query.Mode = "no_video_input"; *metrics.VideoInput {
+			query.Mode = "has_video_input"
+		}
+	}
+
+	if metrics.DynamicRange != "" {
+		query.DynamicRange = metrics.DynamicRange
+	}
+
+	if metrics.Audio != nil {
+		if query.Audio = "off"; *metrics.Audio {
+			query.Audio = "on"
+		}
+	}
+
+	if metrics.ServedModel != "" {
+		query.ServedModel = metrics.ServedModel
+	}
+
+	if pricing, isMatched := MatchVideoPricing(snapshot.Pricings, query); isMatched {
+		spend.VideoGeneration.Pricing = pricing
+	}
+}
+
+func splitVideoSize(size string) (width, height int) {
+	if values := gstr.Split(size, "x"); len(values) == 2 {
+		return gconv.Int(values[0]), gconv.Int(values[1])
+	}
+	return 0, 0
 }

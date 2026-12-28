@@ -442,6 +442,8 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 		logVideo.Spend.VideoGeneration.Seconds = seconds
 	}
 
+	common.RematchVideoPricing(&logVideo.Spend, taskVideo.Pricing, retrieve.Metrics)
+
 	// 有 cost_in_usd_ticks 按官方 ticks 计费; 火山等按 tokens; 其它按视频秒数
 	switch {
 	case hasVideoCostTicks(retrieve.Usage):

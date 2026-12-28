@@ -125,3 +125,35 @@ func TestRecalcVideoSecondsSpend(t *testing.T) {
 		}
 	}
 }
+
+func TestRematchVideoPricing(t *testing.T) {
+
+	yes := true
+
+	pricings := []*common.VideoGenerationPricing{
+		{Mode: "no_video_input", Width: 1280, Height: 720, OnceRatio: 70, IsDefault: true},
+		{Mode: "has_video_input", Width: 1280, Height: 720, OnceRatio: 42},
+		{Mode: "no_video_input", Width: 1080, Height: 1920, OnceRatio: 77},
+		{Mode: "has_video_input", Width: 3840, Height: 2160, OnceRatio: 19},
+		{Mode: "resolution", Resolution: "720p", ServedModel: "standard", OnceRatio: 5},
+	}
+
+	for _, tt := range []struct {
+		name    string
+		query   common.VideoPricingQuery
+		metrics *smodel.VideoMetrics
+		want    float64
+	}{
+		{"没有实际用量保留原档位", common.VideoPricingQuery{Width: 1920, Height: 1080}, nil, 1},
+		{"实际分辨率不在档位内保留原档位", common.VideoPricingQuery{}, &smodel.VideoMetrics{Resolution: "2k", Size: "2560x1440"}, 1},
+		{"adaptive 按实际比例", common.VideoPricingQuery{Mode: "no_video_input"}, &smodel.VideoMetrics{Resolution: "1080p", Size: "1080x1920"}, 77},
+		{"样片第二步沿用第一步是否含视频", common.VideoPricingQuery{Mode: "has_video_input"}, &smodel.VideoMetrics{Resolution: "4k", Size: "3840x2160"}, 19},
+		{"上游确认含输入视频", common.VideoPricingQuery{Width: 1280, Height: 720, Mode: "no_video_input"}, &smodel.VideoMetrics{VideoInput: &yes}, 42},
+		{"按实际服务型号", common.VideoPricingQuery{Resolution: "720p"}, &smodel.VideoMetrics{ServedModel: "standard"}, 5},
+	} {
+		spend := &common.Spend{VideoGeneration: &common.VideoGenerationSpend{Pricing: &common.VideoGenerationPricing{OnceRatio: 1}}}
+		if RematchVideoPricing(spend, &common.VideoPricingSnapshot{Pricings: pricings, Query: tt.query}, tt.metrics); spend.VideoGeneration.Pricing.OnceRatio != tt.want {
+			t.Errorf("%s: got %v, want %v", tt.name, spend.VideoGeneration.Pricing.OnceRatio, tt.want)
+		}
+	}
+}
