@@ -335,6 +335,8 @@ func (s *sTaskVideo) Regenerate(ctx context.Context, id string) error {
 	// 有原请求体则放弃旧句柄, 下一轮按网关同样方式重新提交; 旧任务缺 RequestData 时保留句柄, 仍按原 video_id 轮询
 	if len(taskVideo.RequestData) > 0 {
 		update["job_id"] = videoJobResubmit
+		update["submitted_at"] = 0
+		update["storage_retry"] = 0
 	}
 
 	if _, err = dao.TaskVideo.FindOneAndUpdate(ctx, bson.M{
@@ -406,7 +408,7 @@ func (s *sTaskVideo) Task(ctx context.Context) {
 		liveInProgress := 0
 
 		for _, taskVideo := range taskVideos {
-			if taskVideo.Status == "in_progress" {
+			if taskVideo.Status == "in_progress" && !isSyncSubmitted(taskVideo) {
 				liveInProgress++
 			}
 		}
@@ -428,7 +430,8 @@ func (s *sTaskVideo) Task(ctx context.Context) {
 			continue
 		}
 
-		if taskVideo.Status == "queued" {
+		// 网关已提交的任务只需要查询, 状态跟随上游, 不受并发限制
+		if taskVideo.Status == "queued" && !isSyncSubmitted(taskVideo) {
 
 			if availableSlots == 0 {
 				continue
@@ -470,6 +473,8 @@ func (s *sTaskVideo) Task(ctx context.Context) {
 		}
 	}
 
+	s.notifyCallbacks(ctx)
+
 	s.cleanExpiredAndFiles(ctx, now)
 
 	if _, err := redis.Set(ctx, consts.TASK_VIDEO_END_TIME_KEY, gtime.TimestampMilli()); err != nil {
@@ -479,44 +484,60 @@ func (s *sTaskVideo) Task(ctx context.Context) {
 
 func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 
-	expiredTasks, err := dao.TaskVideo.Find(ctx, bson.M{
-		"status":     "completed",
-		"expires_at": bson.M{"$gt": 0, "$lte": now / 1000},
-	})
-	if err != nil {
-		logger.Error(ctx, err)
+	// 过期的只是视频文件, 任务仍是已完成
+	var expiredTasks []*entity.TaskVideo
+
+	if config.Cfg.VideoTask.StorageExpiredDelete {
+
+		var err error
+
+		if expiredTasks, err = dao.TaskVideo.Find(ctx, bson.M{
+			"status":     "completed",
+			"expires_at": bson.M{"$gt": 0, "$lte": now / 1000},
+			"$or": bson.A{
+				bson.M{"video_url": bson.M{"$nin": bson.A{nil, ""}}},
+				bson.M{"file_path": bson.M{"$nin": bson.A{nil, ""}}},
+			},
+		}); err != nil {
+			logger.Error(ctx, err)
+		}
 	}
 
 	for _, taskVideo := range expiredTasks {
 
-		update := bson.M{"status": "expired"}
+		update := bson.M{
+			"video_url": "",
+			"file_name": "",
+			"file_path": "",
+		}
 
-		if config.Cfg.VideoTask.StorageExpiredDelete {
+		if taskVideo.LastFrameUrl != "" {
+			update["last_frame_url"] = ""
+			update["last_frame_path"] = ""
+		}
 
-			if taskVideo.FilePath != "" {
-				if err := gfile.RemoveFile(taskVideo.FilePath); err != nil {
+		if taskVideo.FilePath != "" {
+			if err := gfile.RemoveFile(taskVideo.FilePath); err != nil {
+				logger.Error(ctx, err)
+			}
+		}
+
+		if taskVideo.LastFramePath != "" {
+			if err := gfile.RemoveFile(taskVideo.LastFramePath); err != nil {
+				logger.Error(ctx, err)
+			}
+		}
+
+		for _, fp := range taskVideo.InputFilePaths {
+			if fp != "" {
+				if err := gfile.RemoveFile(fp); err != nil {
 					logger.Error(ctx, err)
 				}
 			}
+		}
 
-			if taskVideo.VideoUrl != "" || taskVideo.FilePath != "" {
-
-				update["video_url"] = ""
-				update["file_name"] = ""
-				update["file_path"] = ""
-
-				for _, fp := range taskVideo.InputFilePaths {
-					if fp != "" {
-						if err := gfile.RemoveFile(fp); err != nil {
-							logger.Error(ctx, err)
-						}
-					}
-				}
-
-				if len(taskVideo.InputFilePaths) > 0 {
-					update["input_file_paths"] = nil
-				}
-			}
+		if len(taskVideo.InputFilePaths) > 0 {
+			update["input_file_paths"] = nil
 		}
 
 		if err := dao.TaskVideo.UpdateById(ctx, taskVideo.Id, update); err != nil {
@@ -525,7 +546,7 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 	}
 
 	staleTasks, err := dao.TaskVideo.Find(ctx, bson.M{
-		"status":    bson.M{"$in": []string{"failed", "deleted"}},
+		"status":    bson.M{"$in": []string{"failed", "expired", "cancelled", "deleted"}},
 		"file_path": bson.M{"$exists": true, "$ne": ""},
 	})
 	if err != nil {
@@ -534,17 +555,27 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 
 	for _, taskVideo := range staleTasks {
 
-		if config.Cfg.VideoTask.StorageExpiresAt <= 0 {
-			continue
-		}
+		// 用户主动删除的任务立即清理文件
+		if taskVideo.Status != "deleted" {
 
-		expiresAtMillis := taskVideo.CreatedAt + (config.Cfg.VideoTask.StorageExpiresAt * time.Minute).Milliseconds()
-		if expiresAtMillis > now {
-			continue
+			if config.Cfg.VideoTask.StorageExpiresAt <= 0 {
+				continue
+			}
+
+			expiresAtMillis := taskVideo.CreatedAt + (config.Cfg.VideoTask.StorageExpiresAt * time.Minute).Milliseconds()
+			if expiresAtMillis > now {
+				continue
+			}
 		}
 
 		if taskVideo.FilePath != "" {
 			if err := gfile.RemoveFile(taskVideo.FilePath); err != nil {
+				logger.Error(ctx, err)
+			}
+		}
+
+		if taskVideo.LastFramePath != "" {
+			if err := gfile.RemoveFile(taskVideo.LastFramePath); err != nil {
 				logger.Error(ctx, err)
 			}
 		}
@@ -561,6 +592,7 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 			"video_url":        "",
 			"file_name":        "",
 			"file_path":        "",
+			"last_frame_path":  "",
 			"input_file_paths": nil,
 		}); err != nil {
 			logger.Error(ctx, err)
@@ -631,12 +663,16 @@ func (s *sTaskVideo) requeueTask(ctx context.Context, taskVideo *entity.TaskVide
 }
 
 func (s *sTaskVideo) failTask(ctx context.Context, taskVideo *entity.TaskVideo, code, message string, responseData map[string]any, logVideoId ...string) {
+	s.finishFailed(ctx, taskVideo, "failed", code, message, responseData, logVideoId...)
+}
+
+func (s *sTaskVideo) finishFailed(ctx context.Context, taskVideo *entity.TaskVideo, status, code, message string, responseData map[string]any, logVideoId ...string) {
 
 	// 失败时也记录响应数据: 有上游响应则落上游原文, 否则按错误信息构造,
 	// 便于任务查询接口直接返回落库结果, 无需再实时查询上游
 	if len(responseData) == 0 {
 		responseData = map[string]any{
-			"status": "failed",
+			"status": status,
 			"error": map[string]any{
 				"code":    code,
 				"message": message,
@@ -645,7 +681,7 @@ func (s *sTaskVideo) failTask(ctx context.Context, taskVideo *entity.TaskVideo, 
 	}
 
 	if _, err := dao.TaskVideo.FindOneAndUpdate(ctx, videoWorkerFilter(taskVideo), bson.M{
-		"status":        "failed",
+		"status":        status,
 		"error":         &smodel.VideoError{Code: code, Message: message},
 		"response_data": responseData,
 	}); err != nil {
@@ -736,7 +772,8 @@ func resolveVideoUrl(videoUrl string) string {
 		return ""
 	}
 
-	if config.Cfg.VideoTask.IsEnableStorage {
+	// 转存失败时保存的是上游完整地址, 不能再拼接访问地址前缀
+	if config.Cfg.VideoTask.IsEnableStorage && !gstr.HasPrefix(videoUrl, "http://") && !gstr.HasPrefix(videoUrl, "https://") {
 		return common.ReplaceVideoUrl(buildStorageUrl(videoUrl))
 	}
 
@@ -770,7 +807,7 @@ func taskVideoTotalTime(result *entity.TaskVideo) int64 {
 	switch result.Status {
 	case "completed", "expired", "deleted":
 		end = result.CompletedAt * 1000
-	case "failed":
+	case "failed", "cancelled":
 		end = result.UpdatedAt
 	default:
 		return 0
@@ -812,21 +849,6 @@ func logVideoStatusPriority(status int) int {
 	default:
 		return 2
 	}
-}
-
-func parseVideoCreateTaskId(data []byte) string {
-
-	j := gjson.New(data)
-	if id := j.Get("task_id").String(); id != "" {
-		return id
-	}
-	if id := j.Get("request_id").String(); id != "" {
-		return id
-	}
-	if id := j.Get("output.task_id").String(); id != "" {
-		return id
-	}
-	return j.Get("id").String()
 }
 
 func pollVideoId(taskVideo *entity.TaskVideo) string {
@@ -901,17 +923,39 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 
 	// 网关 video.go 落库的是 OpenAI 风格请求体, 重提必须走 VideoCreate 做厂商转换;
 	// 百炼/火山等官方接口落库的是原生请求体, 才走 Official 透传.
-	if !isOpenAIStyleVideoRequest(taskVideo.RequestData) {
+	if isOfficialVideoRequest(taskVideo) {
 
 		adapter := sdk.NewAdapterOfficial(ctx, adapterOpts)
 
-		bytes, _, err := adapter.VideoCreateOfficial(ctx, gjson.MustEncode(taskVideo.RequestData))
+		requestData, err := s.convOfficialRequest(ctx, taskVideo)
 		if err != nil {
+			return created, "invalid_request_data", err
+		}
+
+		bytes, _, err := adapter.VideoCreateOfficial(ctx, gjson.MustEncode(requestData))
+		if err != nil {
+
+			// 上游明确给出任务失败结果(可能已经产生费用, 如 xAI 审核失败): 直接结束任务, 不再重新提交
+			if job, ok := sdk.VideoJobFromError(err); ok {
+				return job, "", nil
+			}
+
 			return created, submitErrCode(err), err
 		}
 
+		// 部分厂商会在提交响应中直接返回失败结果和用量
+		if job, e := adapter.ConvVideoJobResponse(ctx, bytes); e != nil {
+			logger.Error(ctx, e)
+		} else {
+			created = job
+		}
+
 		created.ResponseBytes = bytes
-		created.Id = parseVideoCreateTaskId(bytes)
+		created.Id = sdk.ParseVideoTaskId(provider.Code, bytes)
+
+		if isVideoJobFailed(created.Status) {
+			return created, "", nil
+		}
 
 		if created.Id == "" {
 			return created, "submit_response_invalid", errors.New("create video task failed: missing task_id")
@@ -954,7 +998,7 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 	}
 
 	if created.Id == "" {
-		created.Id = parseVideoCreateTaskId(created.ResponseBytes)
+		created.Id = sdk.ParseVideoTaskId(provider.Code, created.ResponseBytes)
 	}
 
 	if created.Id == "" {
@@ -964,8 +1008,49 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 	return created, "", nil
 }
 
+// 落库的是客户端原始请求, 重新提交时去掉回调地址(由后台自行通知), 并把样片任务号换成上游任务号
+func (s *sTaskVideo) convOfficialRequest(ctx context.Context, taskVideo *entity.TaskVideo) (map[string]any, error) {
+
+	// 数据库读出的嵌套数据不是 map, 先转换再取值
+	j := gjson.New(gjson.MustEncode(taskVideo.RequestData))
+
+	if taskVideo.CallbackUrl == "" && j.Get("content.0.draft_task.id").IsEmpty() {
+		return taskVideo.RequestData, nil
+	}
+
+	if taskVideo.CallbackUrl != "" {
+		if err := j.Remove("callback_url"); err != nil {
+			return nil, err
+		}
+	}
+
+	if draftId := j.Get("content.0.draft_task.id").String(); draftId != "" {
+
+		draft, err := dao.TaskVideo.FindOne(ctx, bson.M{"video_id": draftId, "creator": taskVideo.Creator})
+		if err != nil {
+			return nil, err
+		}
+
+		if err = j.Set("content.0.draft_task.id", draft.JobId); err != nil {
+			return nil, err
+		}
+	}
+
+	return j.Map(), nil
+}
+
 func canResubmitVideo(taskVideo *entity.TaskVideo) bool {
 	return taskVideo != nil && len(taskVideo.RequestData) > 0 && videoPollHandle(taskVideo) == ""
+}
+
+// 任务的请求数据是否为厂商官方格式: 以创建时保存的格式为准, 只有旧任务才按内容推断
+func isOfficialVideoRequest(taskVideo *entity.TaskVideo) bool {
+
+	if taskVideo.Format != "" {
+		return taskVideo.Format == consts.VIDEO_FORMAT_OFFICIAL
+	}
+
+	return !isOpenAIStyleVideoRequest(taskVideo.RequestData)
 }
 
 func isOpenAIStyleVideoRequest(data map[string]any) bool {
@@ -995,6 +1080,10 @@ func videoWorkerFilter(taskVideo *entity.TaskVideo) bson.M {
 	filter := bson.M{
 		"_id":    taskVideo.Id,
 		"status": "in_progress",
+	}
+
+	if isSyncSubmitted(taskVideo) {
+		filter["status"] = bson.M{"$in": []string{"queued", "in_progress"}}
 	}
 
 	switch {

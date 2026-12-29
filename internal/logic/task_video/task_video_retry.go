@@ -45,6 +45,7 @@ func (s *sTaskVideo) switchRetryAgent(ctx context.Context, taskVideo *entity.Tas
 
 	taskVideo.ModelAgentId = agent.Id
 	taskVideo.ModelAgent = snapshot
+	taskVideo.Key = key.Key
 	filter := videoWorkerFilter(taskVideo)
 	taskVideo.JobId = videoJobResubmit
 
@@ -52,6 +53,7 @@ func (s *sTaskVideo) switchRetryAgent(ctx context.Context, taskVideo *entity.Tas
 		"job_id":         videoJobResubmit,
 		"model_agent_id": agent.Id,
 		"model_agent":    snapshot,
+		"key":            key.Key,
 	}); err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return false, errors.New("task already handled")
