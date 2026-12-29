@@ -42,6 +42,7 @@ type SysConfigUpdateReq struct {
 	ModelAgentSessionKeep     *common.ModelAgentSessionKeep     `json:"model_agent_session_keep,omitempty"`      // 会话保持
 	ModelAgentSessionKeepTask *common.ModelAgentSessionKeepTask `json:"model_agent_session_keep_task,omitempty"` // 会话保持清理任务
 	ServiceUnavailable        *common.ServiceUnavailable        `json:"service_unavailable,omitempty"`           // 暂停服务
+	ElevenLabs                *common.ElevenLabs                `json:"elevenlabs,omitempty"`                    // ElevenLabs官方接口
 	GeneralApi                *common.GeneralApi                `json:"general_api,omitempty"`                   // 通用API
 	Test                      *common.Test                      `json:"test,omitempty"`                          // 测试
 	Debug                     *common.Debug                     `json:"debug,omitempty"`                         // 调试
@@ -108,6 +109,7 @@ type SysConfig struct {
 	ModelAgentSessionKeep     *common.ModelAgentSessionKeep     `json:"model_agent_session_keep,omitempty"`      // 会话保持
 	ModelAgentSessionKeepTask *common.ModelAgentSessionKeepTask `json:"model_agent_session_keep_task,omitempty"` // 会话保持清理任务
 	ServiceUnavailable        *common.ServiceUnavailable        `json:"service_unavailable,omitempty"`           // 暂停服务
+	ElevenLabs                *common.ElevenLabs                `json:"elevenlabs,omitempty"`                    // ElevenLabs官方接口
 	GeneralApi                *common.GeneralApi                `json:"general_api,omitempty"`                   // 通用API
 	Test                      *common.Test                      `json:"test,omitempty"`                          // 测试
 	Debug                     *common.Debug                     `json:"debug,omitempty"`                         // 调试
