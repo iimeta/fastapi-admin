@@ -1214,9 +1214,16 @@ func (s *sModelAgent) TestModel(ctx context.Context, params model.ModelAgentTest
 
 		if provider.Code == sconsts.PROVIDER_GOOGLE {
 			options.BaseUrl = fmt.Sprintf("http://%s%s/v1beta", util.GetLocalIp(), address)
+		} else if provider.Code == sconsts.PROVIDER_TYPESAFE {
+			options.BaseUrl = fmt.Sprintf("http://%s%s/typesafe", util.GetLocalIp(), address)
 		} else {
 			options.BaseUrl = fmt.Sprintf("http://%s%s/v1", util.GetLocalIp(), address)
 		}
+	}
+
+	// TypeSafe 不是聊天模型, 用 SystemOne 接口测试
+	if provider.Code == sconsts.PROVIDER_TYPESAFE {
+		return testTypeSafe(ctx, m, options, params.TestMethod)
 	}
 
 	adapter := sdk.NewAdapter(ctx, options)
