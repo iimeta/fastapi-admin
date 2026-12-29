@@ -1318,6 +1318,30 @@ func (s *sSysConfig) Default() *do.SysConfig {
 					RequestData: `{"model":"{{.model}}","content":[{"type":"text","text":"A video of a cat"}],"resolution":"768P","duration":5,"ratio":"16:9"}`,
 				},
 				{
+					Provider:    sconsts.PROVIDER_KLING,
+					Model:       "kling-3.0-omni",
+					ModelType:   8,
+					RequestData: `{"contents":[{"type":"prompt","text":"A video of a cat"}],"settings":{"resolution":"720p","duration":3}}`,
+				},
+				{
+					Provider:    sconsts.PROVIDER_KLING,
+					Model:       "kling-o1",
+					ModelType:   8,
+					RequestData: `{"contents":[{"type":"prompt","text":"A video of a cat"}],"settings":{"resolution":"720p","duration":3}}`,
+				},
+				{
+					Provider:    sconsts.PROVIDER_KLING,
+					Model:       "all",
+					ModelType:   8,
+					RequestData: `{"prompt":"A video of a cat","settings":{"resolution":"720p","duration":5}}`,
+				},
+				{
+					Provider:    sconsts.PROVIDER_SAND,
+					Model:       "all",
+					ModelType:   8,
+					RequestData: `{"model":"{{.model}}","parts":[{"type":"text","text":"A video of a cat"}],"duration":4,"aspectRatio":"16:9"}`,
+				},
+				{
 					Provider:    sconsts.PROVIDER_X,
 					Model:       "all",
 					ModelType:   1,

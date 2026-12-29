@@ -65,6 +65,10 @@ const (
 	TASK_IMAGE_END_TIME_KEY                          = "task:image:end_time"
 	TASK_IMAGE_STORAGE_LOCK_KEY                      = "task:image:storage:lock"
 	TASK_IMAGE_STORAGE_END_TIME_KEY                  = "task:image:storage:end_time"
+	SAND_LIMIT_KEY                                   = "sand:limit:{%s:%s}"       // Sand.ai 渠道的上游调用次数, 与网关共用
+	SAND_LIMIT_BLOCK_KEY                             = "sand:limit:{%s:%s}:block" // Sand.ai 渠道被上游限流后的退避, 与网关共用
+	SAND_LIMIT_RETRY_KEY                             = "sand:limit:{%s:%s}:retry" // Sand.ai 渠道连续被上游限流的次数, 与网关共用
+	SAND_POLL_KEY                                    = "sand:poll:%s"             // Sand.ai 任务的查询间隔
 	TASK_VIDEO_LOCK_KEY                              = "task:video:lock"
 	TASK_VIDEO_END_TIME_KEY                          = "task:video:end_time"
 	TASK_FILE_LOCK_KEY                               = "task:file:lock"

@@ -36,6 +36,7 @@ import (
 	sdk "github.com/iimeta/fastapi-sdk/v2"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	"github.com/iimeta/fastapi-sdk/v2/general"
+	"github.com/iimeta/fastapi-sdk/v2/kling"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi-sdk/v2/options"
 	sutil "github.com/iimeta/fastapi-sdk/v2/util"
@@ -1316,7 +1317,16 @@ func (s *sModelAgent) TestModel(ctx context.Context, params model.ModelAgentTest
 	case 8:
 
 		switch provider.Code {
-		case sconsts.PROVIDER_GOOGLE, sconsts.PROVIDER_GCP_GEMINI, sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN, sconsts.PROVIDER_MINIMAX, sconsts.PROVIDER_X:
+		case sconsts.PROVIDER_GOOGLE, sconsts.PROVIDER_GCP_GEMINI, sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN, sconsts.PROVIDER_MINIMAX, sconsts.PROVIDER_X, sconsts.PROVIDER_KLING, sconsts.PROVIDER_SAND:
+
+			// 可灵的能力和模型在路径里
+			if provider.Code == sconsts.PROVIDER_KLING {
+				capability := kling.CAPABILITY_TEXT_TO_VIDEO
+				if kling.GetVideoModel(capability, m.Model) == nil {
+					capability = kling.CAPABILITY_OMNI_VIDEO
+				}
+				options.Path = kling.VideoPath(capability, requestModel)
+			}
 
 			now := time.Now()
 			responseBytes, _, err := sdk.NewAdapterOfficial(ctx, options).VideoCreateOfficial(ctx, data.Bytes())

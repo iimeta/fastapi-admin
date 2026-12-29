@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gogf/gf/v2/encoding/gjson"
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/grpool"
 	"github.com/gogf/gf/v2/util/grand"
@@ -24,6 +25,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
 	"github.com/iimeta/fastapi-admin/v2/utility/logger"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
+	"github.com/iimeta/fastapi-sdk/v2/kling"
 	"github.com/iimeta/fastapi-sdk/v2/volcengine"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -38,6 +40,7 @@ const (
 var videoCallbackBodies = map[string]func(taskVideo *entity.TaskVideo) map[string]any{
 	sconsts.PROVIDER_VOLC_ENGINE: volcCallbackBody,
 	sconsts.PROVIDER_MINIMAX:     miniMaxCallbackBody,
+	sconsts.PROVIDER_KLING:       klingCallbackBody,
 }
 
 // 首次通知前需要验证回调地址的厂商
@@ -249,6 +252,50 @@ func verifyMiniMaxCallback(ctx context.Context, callbackUrl string) error {
 	}
 
 	return nil
+}
+
+// 与官方一致: 回调体是没有外层的任务对象, 不含用量; 只替换任务号和文件地址, 不带上游扣费信息
+func klingCallbackBody(taskVideo *entity.TaskVideo) map[string]any {
+
+	upstream := make(map[string]any)
+
+	if data, err := json.Marshal(taskVideo.ResponseData); err == nil {
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.UseNumber()
+		_ = decoder.Decode(&upstream)
+	}
+
+	message := ""
+	if taskVideo.Error != nil {
+		_, message = callbackError(taskVideo)
+	}
+
+	urls := make(map[string]string)
+	for _, file := range taskVideo.ExtraFiles {
+		urls[file.SourceUrl] = file.Url
+	}
+
+	if taskVideo.FilePath != "" {
+		if sourceUrl := gjson.New(upstream).Get("data.0.outputs.0.url").String(); sourceUrl != "" {
+			urls[sourceUrl] = taskVideo.VideoUrl
+		}
+	}
+
+	body := kling.ConvTask(&kling.Task{
+		Id:         taskVideo.VideoId,
+		ExternalId: taskVideo.ExternalTaskId,
+		Status:     taskVideo.Status,
+		Message:    message,
+		CreatedAt:  taskVideo.CreatedAt,
+		UpdatedAt:  taskVideo.UpdatedAt,
+		Upstream:   upstream,
+		Urls:       urls,
+		ConvUrl:    resolveVideoUrl,
+	})
+
+	delete(body, "usage")
+
+	return body
 }
 
 // 回调地址由用户填写, 只允许访问公网地址, 防止借网关探测内网.

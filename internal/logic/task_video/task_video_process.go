@@ -3,6 +3,8 @@ package task_video
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/internal/dao"
 	"github.com/iimeta/fastapi-admin/v2/internal/errors"
 	"github.com/iimeta/fastapi-admin/v2/internal/logic/common"
+	mcommon "github.com/iimeta/fastapi-admin/v2/internal/model/common"
 	"github.com/iimeta/fastapi-admin/v2/internal/model/entity"
 	"github.com/iimeta/fastapi-admin/v2/internal/service"
 	"github.com/iimeta/fastapi-admin/v2/utility/logger"
@@ -163,6 +166,10 @@ func (s *sTaskVideo) submitOnce(ctx context.Context, taskVideo *entity.TaskVideo
 		}
 	}
 
+	if isSand(provider) && !acquireSandLimit(ctx, logVideo.ModelAgentId, sandLimitCreate, sandCreatePercent) {
+		return
+	}
+
 	// 先落库提交时间再提交: 之后即使进程退出也能知道已经提交过
 	if !s.markSubmitted(ctx, taskVideo) {
 		return
@@ -173,7 +180,20 @@ func (s *sTaskVideo) submitOnce(ctx context.Context, taskVideo *entity.TaskVideo
 
 	cancel()
 
+	if isSand(provider) {
+		observeSandLimit(ctx, logVideo.ModelAgentId, sandLimitCreate, err)
+	}
+
 	if err != nil {
+
+		// 上游限流(包括同时运行的任务数已满)只需要等待, 不消耗重试次数
+		if isSand(provider) && isSandRateLimited(err) && videoCreatedAge(taskVideo) < videoNotFoundMaxAge {
+			logger.Infof(ctx, "sTaskVideo submitOnce task: %s rate limited by upstream, wait next tick", taskVideo.Id)
+			if _, e := dao.TaskVideo.FindOneAndUpdate(ctx, videoWorkerFilter(taskVideo), bson.M{"submitted_at": 0}); e != nil && !errors.Is(e, mongo.ErrNoDocuments) {
+				logger.Error(ctx, e)
+			}
+			return
+		}
 
 		if isSubmitUnknown(errCode, err) {
 			logger.Errorf(ctx, "sTaskVideo submitOnce task: %s submit result unknown, will not resubmit, error: %v", taskVideo.Id, err)
@@ -218,10 +238,19 @@ func (s *sTaskVideo) pollOnce(ctx context.Context, taskVideo *entity.TaskVideo, 
 		}
 	}
 
+	if isSand(provider) && !s.acquireSandPoll(ctx, taskVideo) {
+		s.advanceFakeProgress(ctx, gtime.TimestampMilli(), taskVideo)
+		return
+	}
+
 	taskCtx, cancel := context.WithTimeout(ctx, timeout)
-	job, err := s.retrieveVideoJob(taskCtx, logVideo, provider, jobId, timeout)
+	job, err := s.retrieveVideoJob(taskCtx, taskVideo, logVideo, provider, jobId, timeout)
 
 	cancel()
+
+	if isSand(provider) {
+		observeSandLimit(ctx, taskVideo.ModelAgentId, sandLimitQuery, err)
+	}
 
 	if err != nil {
 
@@ -283,7 +312,15 @@ func (s *sTaskVideo) storeCompletedMedia(ctx context.Context, taskVideo *entity.
 
 		var content []byte
 
-		content, err = s.downloadVideo(ctx, logVideo, provider, taskVideo, timeout)
+		if isSand(provider) {
+			// 任务已完成但上游没有链接(如审核下架), 重试也拿不到
+			if retrieve.VideoUrl == "" {
+				return "", "", "", "no_video", errors.New("no video in completed job")
+			}
+			content, err = downloadSandVideo(ctx, retrieve.VideoUrl)
+		} else {
+			content, err = s.downloadVideo(ctx, logVideo, provider, taskVideo, timeout)
+		}
 		if err != nil {
 			logger.Error(ctx, err)
 			return "", "", "", "storage_failed", err
@@ -368,6 +405,45 @@ func (s *sTaskVideo) storeLastFrame(ctx context.Context, taskVideo *entity.TaskV
 	return retrieve.LastFrameUrl, ""
 }
 
+// 转存主视频以外的文件, 如水印视频、多个输出. 失败的保留上游地址, 不影响视频结果
+func (s *sTaskVideo) storeExtraFiles(ctx context.Context, taskVideo *entity.TaskVideo, retrieve smodel.VideoJobResponse) []*mcommon.VideoFile {
+
+	files := make([]*mcommon.VideoFile, 0, len(retrieve.ExtraUrls))
+
+	for i, sourceUrl := range retrieve.ExtraUrls {
+
+		content, _, err := sutil.HttpQuiet(ctx, http.MethodGet, sourceUrl, nil, nil, videoHTTPTimeout(), config.Cfg.Http.ProxyUrl, nil)
+		if err == nil && len(content) == 0 {
+			err = errors.New("extra file is empty")
+		}
+
+		if err != nil {
+			logger.Errorf(ctx, "sTaskVideo storeExtraFiles task: %s, index: %d, error: %v", taskVideo.Id, i, err)
+			continue
+		}
+
+		fileUrl, filePath, err := storeVideoFile(fmt.Sprintf("%s_extra_%d.%s", taskVideo.VideoId, i+1, videoFileExt(retrieve)), content)
+		if err != nil {
+			logger.Errorf(ctx, "sTaskVideo storeExtraFiles task: %s, index: %d, error: %v", taskVideo.Id, i, err)
+			continue
+		}
+
+		files = append(files, &mcommon.VideoFile{SourceUrl: sourceUrl, Url: fileUrl, FilePath: filePath})
+	}
+
+	return files
+}
+
+func removeExtraFiles(ctx context.Context, files []*mcommon.VideoFile) {
+	for _, file := range files {
+		if file.FilePath != "" {
+			if err := gfile.RemoveFile(file.FilePath); err != nil {
+				logger.Error(ctx, err)
+			}
+		}
+	}
+}
+
 func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.TaskVideo, logVideo *entity.LogVideo, provider *entity.Provider, retrieve smodel.VideoJobResponse, videoUrl, fileName, filePath string) {
 
 	completedAt := gtime.TimestampMilli() / 1000
@@ -417,7 +493,22 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 		update["last_frame_url"], update["last_frame_path"] = s.storeLastFrame(ctx, taskVideo, retrieve)
 	}
 
-	seconds := resolveCompletedVideoSeconds(taskVideo, logVideo, retrieve)
+	// 主视频没有转存时其余文件也使用上游地址, 与主视频保持一致
+	var extraFiles []*mcommon.VideoFile
+	if filePath != "" && len(retrieve.ExtraUrls) > 0 {
+		extraFiles = s.storeExtraFiles(ctx, taskVideo, retrieve)
+		update["extra_files"] = extraFiles
+	}
+
+	seconds, isEstimated := resolveCompletedVideoSeconds(taskVideo, logVideo, retrieve)
+
+	// 上游和请求都没有给出时长时按视频文件计费, 文件也无法读取时按最短时长计费
+	isUnknownSeconds := false
+	if seconds == 0 && isSand(provider) && logVideo.Spend.VideoGeneration != nil {
+		seconds, isUnknownSeconds = sandVideoSeconds(ctx, taskVideo, retrieve, filePath)
+		isEstimated = isUnknownSeconds
+	}
+
 	if seconds > 0 {
 		update["seconds"] = seconds
 	}
@@ -431,6 +522,7 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 					logger.Error(ctx, e)
 				}
 			}
+			removeExtraFiles(ctx, extraFiles)
 			return
 		}
 
@@ -459,7 +551,12 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 			logVideo.Spend.VideoGeneration.IsEstimated = true
 		}
 	case seconds > 0 && logVideo.Spend.VideoGeneration != nil:
+		isEstimated = fillInputSeconds(taskVideo, &logVideo.Spend, retrieve.Metrics, seconds) || isEstimated
 		common.RecalcVideoSecondsSpend(&logVideo.Spend, seconds, retrieve.Metrics)
+		if isEstimated {
+			logger.Errorf(ctx, "sTaskVideo finishCompleted task: %s completed without usage, estimated seconds: %d", taskVideo.Id, seconds)
+			logVideo.Spend.VideoGeneration.IsEstimated = true
+		}
 	case retrieve.Usage != nil:
 		common.Billing(ctx, *retrieve.Usage, &logVideo.Spend)
 	default:
@@ -474,6 +571,10 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 		"model_agent_id": logVideo.ModelAgentId,
 		"model_agent":    logVideo.ModelAgent,
 		"key":            logVideo.Key,
+	}
+
+	if isUnknownSeconds {
+		update["err_msg"] = fmt.Sprintf("The video duration is unknown, billed as %d seconds, please check it manually.", seconds)
 	}
 
 	// 配置了价格却没有算出花费时留下记录, 便于人工补扣
@@ -492,21 +593,40 @@ func (s *sTaskVideo) finishCompleted(ctx context.Context, taskVideo *entity.Task
 	}
 }
 
-func resolveCompletedVideoSeconds(taskVideo *entity.TaskVideo, logVideo *entity.LogVideo, retrieve smodel.VideoJobResponse) int {
+// 上游没有返回计费用量, 请求也没有指定时长时, 按生成文件的实际时长估算
+func resolveCompletedVideoSeconds(taskVideo *entity.TaskVideo, logVideo *entity.LogVideo, retrieve smodel.VideoJobResponse) (seconds int, isEstimated bool) {
 
-	if seconds := gconv.Int(retrieve.Seconds); seconds > 0 {
-		return seconds
+	if seconds = gconv.Int(retrieve.Seconds); seconds > 0 {
+		return seconds, false
 	}
 
 	if taskVideo != nil && taskVideo.Seconds > 0 {
-		return taskVideo.Seconds
+		return taskVideo.Seconds, false
 	}
 
 	if logVideo != nil && logVideo.Spend.VideoGeneration != nil && logVideo.Spend.VideoGeneration.Seconds > 0 {
-		return logVideo.Spend.VideoGeneration.Seconds
+		return logVideo.Spend.VideoGeneration.Seconds, false
 	}
 
-	return videoSecondsFromRequest(taskVideo)
+	if retrieve.Metrics != nil && retrieve.Metrics.FileSeconds > 0 {
+		return max(int(math.Round(retrieve.Metrics.FileSeconds)), 1), true
+	}
+
+	return videoSecondsFromRequest(taskVideo), false
+}
+
+// 输入视频单独计费且有最低时长, 但上游没有返回输入时长: 按最低时长估算, 不能漏计
+func fillInputSeconds(taskVideo *entity.TaskVideo, spend *mcommon.Spend, metrics *smodel.VideoMetrics, seconds int) bool {
+
+	pricing := spend.VideoGeneration.Pricing
+
+	if pricing == nil || !pricing.IsInputMinOutput || pricing.InputRatio <= 0 || metrics == nil || metrics.InputSeconds > 0 || metrics.VideoInput != nil || taskVideo.VideoMode != "has_video_input" {
+		return false
+	}
+
+	metrics.InputSeconds = float64(seconds)
+
+	return true
 }
 
 func videoSecondsFromRequest(taskVideo *entity.TaskVideo) int {
@@ -524,8 +644,12 @@ func videoSecondsFromRequest(taskVideo *entity.TaskVideo) int {
 	}
 
 	// 数据库读出的嵌套数据不是 map, 先转换再取值
-	if seconds := gjson.New(gjson.MustEncode(taskVideo.RequestData)).Get("parameters.duration").Int(); seconds > 0 {
-		return seconds
+	data := gjson.New(gjson.MustEncode(taskVideo.RequestData))
+
+	for _, key := range []string{"parameters.duration", "settings.duration"} {
+		if seconds := data.Get(key).Int(); seconds > 0 {
+			return seconds
+		}
 	}
 
 	return 0
@@ -740,16 +864,22 @@ func (s *sTaskVideo) retryOrFail(ctx context.Context, taskVideo *entity.TaskVide
 	}
 }
 
-func (s *sTaskVideo) retrieveVideoJob(ctx context.Context, logVideo *entity.LogVideo, provider *entity.Provider, videoId string, timeout time.Duration) (smodel.VideoJobResponse, error) {
+func (s *sTaskVideo) retrieveVideoJob(ctx context.Context, taskVideo *entity.TaskVideo, logVideo *entity.LogVideo, provider *entity.Provider, videoId string, timeout time.Duration) (smodel.VideoJobResponse, error) {
 
-	adapter := sdk.NewAdapter(ctx, &options.AdapterOptions{
+	adapterOpts := &options.AdapterOptions{
 		Provider: provider.Code,
 		Model:    s.resolveUpstreamModel(ctx, logVideo, ""),
 		Key:      logVideo.Key,
 		BaseUrl:  logVideo.ModelAgent.BaseUrl,
 		Timeout:  timeout,
 		ProxyUrl: config.Cfg.Http.ProxyUrl,
-	})
+	}
+
+	if isSand(provider) {
+		adapterOpts.Path = sandPath(taskVideo)
+	}
+
+	adapter := sdk.NewAdapter(ctx, adapterOpts)
 
 	return adapter.VideoRetrieve(ctx, smodel.VideoRetrieveRequest{VideoId: videoId})
 }
@@ -865,7 +995,7 @@ const (
 )
 
 // 在网关内当场提交给上游的厂商官方接口: 状态直接跟随上游, 不占用后台提交的并发数. 接入新厂商时在这里登记
-var syncSubmitProviders = []string{sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN, sconsts.PROVIDER_X, sconsts.PROVIDER_MINIMAX}
+var syncSubmitProviders = []string{sconsts.PROVIDER_VOLC_ENGINE, sconsts.PROVIDER_BAILIAN, sconsts.PROVIDER_X, sconsts.PROVIDER_MINIMAX, sconsts.PROVIDER_KLING, sconsts.PROVIDER_SAND}
 
 func isSyncSubmitted(taskVideo *entity.TaskVideo) bool {
 	return taskVideo.Format == consts.VIDEO_FORMAT_OFFICIAL && taskVideo.SubmittedAt > 0 &&

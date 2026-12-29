@@ -30,6 +30,7 @@ import (
 	"github.com/iimeta/fastapi-admin/v2/utility/redis"
 	"github.com/iimeta/fastapi-admin/v2/utility/util"
 	sdk "github.com/iimeta/fastapi-sdk/v2"
+	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi-sdk/v2/options"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -39,6 +40,7 @@ import (
 type sTaskVideo struct {
 	videoRedsync *redsync.Redsync
 	running      sync.Map
+	sandActive   sync.Map // Sand.ai 各渠道需要轮询的任务数
 }
 
 func init() {
@@ -309,6 +311,16 @@ func (s *sTaskVideo) Regenerate(ctx context.Context, id string) error {
 		return errors.New("任务不在进行中或已失败状态, 无法重新生成")
 	}
 
+	// 提交路径和素材原文没有保存, 重新提交还会再次收费
+	if taskVideo.ProviderCode == sconsts.PROVIDER_KLING {
+		return errors.New("可灵任务不支持重新生成, 请由客户端重新提交")
+	}
+
+	// 落库的是网关素材号, 只能由网关换成上游素材号后提交
+	if hasSandAsset(taskVideo) {
+		return errors.New("任务引用了上传的素材, 无法重新生成, 请重新创建任务")
+	}
+
 	if taskVideo.TraceId != "" {
 		if err = dao.LogVideo.UpdateMany(ctx, bson.M{
 			"trace_id": taskVideo.TraceId,
@@ -401,6 +413,8 @@ func (s *sTaskVideo) Task(ctx context.Context) {
 		logger.Error(ctx, err)
 		return
 	}
+
+	s.countSandActive(taskVideos)
 
 	availableSlots := -1
 	if config.Cfg.VideoTask.ConcurrencyLimit > 0 {
@@ -516,6 +530,10 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 			update["last_frame_path"] = ""
 		}
 
+		if len(taskVideo.ExtraFiles) > 0 {
+			update["extra_files"] = nil
+		}
+
 		if taskVideo.FilePath != "" {
 			if err := gfile.RemoveFile(taskVideo.FilePath); err != nil {
 				logger.Error(ctx, err)
@@ -527,6 +545,8 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 				logger.Error(ctx, err)
 			}
 		}
+
+		removeExtraFiles(ctx, taskVideo.ExtraFiles)
 
 		for _, fp := range taskVideo.InputFilePaths {
 			if fp != "" {
@@ -580,6 +600,8 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 			}
 		}
 
+		removeExtraFiles(ctx, taskVideo.ExtraFiles)
+
 		for _, fp := range taskVideo.InputFilePaths {
 			if fp != "" {
 				if err := gfile.RemoveFile(fp); err != nil {
@@ -593,6 +615,7 @@ func (s *sTaskVideo) cleanExpiredAndFiles(ctx context.Context, now int64) {
 			"file_name":        "",
 			"file_path":        "",
 			"last_frame_path":  "",
+			"extra_files":      nil,
 			"input_file_paths": nil,
 		}); err != nil {
 			logger.Error(ctx, err)
@@ -914,6 +937,10 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 		ProxyUrl: config.Cfg.Http.ProxyUrl,
 	}
 
+	if isSand(provider) {
+		adapterOpts.Path = sandPath(taskVideo)
+	}
+
 	submitErrCode := func(err error) string {
 		if ctx.Err() != nil {
 			return "timeout"
@@ -933,6 +960,11 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 		}
 
 		bytes, _, err := adapter.VideoCreateOfficial(ctx, gjson.MustEncode(requestData))
+		if created.Id = sdk.ParseVideoErrorTaskId(provider.Code, err); created.Id != "" {
+			// 上游返回错误但任务已经创建, 继续查询该任务
+			logger.Errorf(ctx, "sTaskVideo submitVideoJob task: %s job %s created with error: %v", taskVideo.Id, created.Id, err)
+			return created, "", nil
+		}
 		if err != nil {
 
 			// 上游明确给出任务失败结果(可能已经产生费用, 如 xAI 审核失败): 直接结束任务, 不再重新提交
@@ -991,6 +1023,12 @@ func (s *sTaskVideo) submitVideoJob(ctx context.Context, taskVideo *entity.TaskV
 
 		req.Model = upstreamModel
 		created, err = adapter.VideoCreate(ctx, req)
+	}
+
+	if id := sdk.ParseVideoErrorTaskId(provider.Code, err); id != "" {
+		logger.Errorf(ctx, "sTaskVideo submitVideoJob task: %s job %s created with error: %v", taskVideo.Id, id, err)
+		created.Id = id
+		return created, "", nil
 	}
 
 	if err != nil {
@@ -1106,6 +1144,11 @@ func taskVideoResolution(task *entity.TaskVideo) string {
 
 	if v, ok := task.RequestData["resolution"].(string); ok {
 		return v
+	}
+
+	// 可灵的参数在 settings 中; 数据库读出的嵌套数据不是 map, 先转换再取值
+	if task.RequestData["settings"] != nil {
+		return gjson.New(gjson.MustEncode(task.RequestData["settings"])).Get("resolution").String()
 	}
 
 	return ""
