@@ -577,7 +577,7 @@ func cacheReadTokens(cache *common.CacheSpend) int64 {
 	return int64(cache.ReadTokens)
 }
 
-// 取缓存写入Token数(普通写入 + 5分钟写入 + 1小时写入)
+// 取缓存写入Token数(普通写入 + 5分钟写入 + 1小时写入), OpenAI 的 30分钟/12小时写入已包含在普通写入里
 func cacheWriteTokens(cache *common.CacheSpend) int64 {
 	if cache == nil {
 		return 0
